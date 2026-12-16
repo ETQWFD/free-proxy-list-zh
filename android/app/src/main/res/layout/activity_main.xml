@@ -60,7 +60,7 @@
                 android:paddingTop="7dp"
                 android:paddingEnd="12dp"
                 android:paddingBottom="7dp"
-                android:text="@string/update"
+                android:text="@string/sync_now"
                 android:textColor="#FFFFFF"
                 android:textSize="12.5sp"
                 android:textStyle="bold" />
@@ -308,6 +308,16 @@
                     android:id="@+id/chipCountry"
                     style="@style/ProxyChipStyle"
                     android:text="国家/地区" />
+
+                <TextView
+                    android:id="@+id/chipAlive"
+                    style="@style/ProxyChipStyle"
+                    android:text="@string/alive_only" />
+
+                <TextView
+                    android:id="@+id/chipTestAll"
+                    style="@style/ProxyChipStyle"
+                    android:text="@string/bulk_test" />
             </LinearLayout>
         </HorizontalScrollView>
 

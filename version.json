@@ -1,0 +1,8 @@
+{
+  "versionCode": 10100,
+  "versionName": "1.1.0",
+  "apkUrl": "https://github.com/ETQWFD/free-proxy-list-zh/releases/download/v1.1.0/free-proxy-list-zh-v1.1.0.apk",
+  "sha256": "cbf0933daabbc36a9ca59f093ea4e66b030475614e09cab26566d8375f96218c",
+  "size": 4666332,
+  "notes": "1. 节点数据每 5 分钟自动从原仓库 proxifly/free-proxy-list 同步并实时中文化；\n2. 新增批量测活（TCP 端口连通性）与「仅可用」筛选，可筛选可用节点；\n3. 软件自更新改为从本仓库检查 version.json/Release，自动下载 APK 并校验 SHA-256 后调起系统安装替换；\n4. 同步失败自动回退缓存，切回应用时过期立即刷新。"
+}

@@ -12,22 +12,24 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -54,6 +56,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -62,31 +65,54 @@ import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 免费代理列表（Proxifly 简体中文版）主界面。
- * 支持离线数据加载、协议/匿名度/国家/地区筛选、搜索、收藏、复制、
- * 连通性检测、导出分享，以及从中文数据仓库在线更新。
+ * 节点数据每 5 分钟自动从原仓库 proxifly/free-proxy-list 拉取并中文化显示；
+ * 软件自身更新从 ETQWFD/free-proxy-list-zh 检查并自动下载 APK 调起替换安装；
+ * 支持批量 TCP 测活与「仅可用」筛选。
  */
 public class MainActivity extends AppCompatActivity implements ProxyAdapter.Listener {
 
-    private static final String PREFS = "proxy_prefs";
-    private static final String KEY_FAVS = "favs";
+    static final String PREFS = "proxy_prefs";
+    static final String KEY_FAVS = "favs";
+    static final String KEY_LAST_SYNC_ATTEMPT = "last_sync_attempt";
+    static final String KEY_LAST_UPDATE_CHECK = "last_update_check";
+    static final String KEY_PROMPTED_VERSION = "prompted_update_code";
 
+    static final long SYNC_INTERVAL_MS = 5 * 60 * 1000L;
+    static final long UPDATE_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000L;
+    private static final int BATCH_TIMEOUT_MS = 1800;
+    private static final int SINGLE_TIMEOUT_MS = 3000;
+    private static final int HEALTH_THREADS = 32;
+
+    /** 原仓库（节点数据来源）。 */
+    private static final String UPSTREAM_RAW_BASE =
+            "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/";
+    private static final String UPSTREAM_CDN_BASE =
+            "https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/";
+
+    /** 本仓库（软件自身更新来源）。 */
     private static final String CDN_BASE =
             "https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/";
     private static final String RAW_BASE =
             "https://raw.githubusercontent.com/ETQWFD/free-proxy-list-zh/main/";
+    private static final String RELEASES_API =
+            "https://api.github.com/repos/ETQWFD/free-proxy-list-zh/releases/latest";
     private static final String REPO_URL = "https://github.com/ETQWFD/free-proxy-list-zh";
 
-    private final List<Proxy> allProxies = new ArrayList<>();
-    private final List<Proxy> filtered = new ArrayList<>();
-    private final Set<String> favorites = new HashSet<>();
-    private final Map<String, String> testResults = new ConcurrentHashMap<>();
+    final List<Proxy> allProxies = new ArrayList<>();
+    final List<Proxy> filtered = new ArrayList<>();
+    final Set<String> favorites = new HashSet<>();
+    final Map<String, String> testResults = new ConcurrentHashMap<>();
     private final Set<String> testingNow = Collections.synchronizedSet(new HashSet<>());
 
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService netExecutor = Executors.newFixedThreadPool(4);
+    private final ExecutorService healthExecutor = Executors.newFixedThreadPool(HEALTH_THREADS);
+    private final ExecutorService downloadExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private EditText etSearch;
@@ -112,6 +138,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     private TextView chipHttps;
     private TextView chipFav;
     private TextView chipCountry;
+    private TextView chipAlive;
+    private TextView chipTestAll;
     private RecyclerView rvProxies;
     private View emptyView;
     private View loadingView;
@@ -123,10 +151,39 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     private String countryFilter;    // 国家/地区代码，null = 全部
     private boolean httpsOnly;
     private boolean favOnly;
+    private boolean aliveOnly;
     private boolean dataReady;
     private boolean updating;
     private boolean dataFromOnline;
+    private String dataSource = ProxyStore.SOURCE_BUILTIN;
     private String dataTimestamp = "";
+    private boolean resumed;
+
+    // 批量测活状态
+    private volatile boolean batchActive;
+    private volatile int batchGeneration;
+    private boolean batchRunning;
+    private int batchTotal;
+    private int batchTested;
+    private int batchAlive;
+
+    // 软件更新状态
+    private boolean checkingUpdate;
+    private boolean downloadingApp;
+    private AlertDialog downloadDialog;
+    private ProgressBar downloadProgress;
+    private TextView downloadStatus;
+    private AppUpdater.UpdateInfo pendingUpdateAfterPermission;
+    private File pendingInstallApk;
+
+    private final Runnable periodicSyncRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!resumed) return;
+            if (dataReady) syncUpstream(true);
+            schedulePeriodicSync();
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -165,6 +222,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         chipHttps = findViewById(R.id.chipHttps);
         chipFav = findViewById(R.id.chipFav);
         chipCountry = findViewById(R.id.chipCountry);
+        chipAlive = findViewById(R.id.chipAlive);
+        chipTestAll = findViewById(R.id.chipTestAll);
         rvProxies = findViewById(R.id.rvProxies);
         emptyView = findViewById(R.id.emptyView);
         loadingView = findViewById(R.id.loadingView);
@@ -254,6 +313,16 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             } else if (id == R.id.chipCountry) {
                 showCountryDialog();
                 return;
+            } else if (id == R.id.chipAlive) {
+                aliveOnly = !aliveOnly;
+                if (dataReady) applyFilters();
+                if (aliveOnly && aliveCount() == 0) {
+                    toast("暂无可用检测结果，点击「测活」批量检测当前列表");
+                }
+                return;
+            } else if (id == R.id.chipTestAll) {
+                onBulkTestClick();
+                return;
             }
             if (dataReady) applyFilters();
         };
@@ -264,6 +333,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         chipHttps.setOnClickListener(chipClick);
         chipFav.setOnClickListener(chipClick);
         chipCountry.setOnClickListener(chipClick);
+        chipAlive.setOnClickListener(chipClick);
+        chipTestAll.setOnClickListener(chipClick);
 
         View.OnClickListener protoClick = v -> {
             String p = null;
@@ -279,13 +350,15 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         cardSocks4.setOnClickListener(protoClick);
         cardSocks5.setOnClickListener(protoClick);
 
-        btnUpdate.setOnClickListener(v -> startOnlineUpdate());
+        btnUpdate.setOnClickListener(v -> startManualSync());
         btnAbout.setOnClickListener(v -> showAboutDialog());
         btnCopyList.setOnClickListener(v -> copyFilteredList());
         btnShare.setOnClickListener(v -> shareFilteredList());
         btnReset.setOnClickListener(v -> resetFilters());
         findViewById(R.id.btnResetEmpty).setOnClickListener(v -> resetFilters());
     }
+
+    // ---------- 数据加载与同步 ----------
 
     private void loadLocalData() {
         showLoading(true);
@@ -294,7 +367,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
                 ProxyStore.LoadResult result = ProxyStore.loadLocal(getApplicationContext());
                 mainHandler.post(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    onDataLoaded(result);
+                    onDataLoaded(result, false);
                 });
             } catch (Throwable t) {
                 mainHandler.post(() -> {
@@ -307,15 +380,134 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         });
     }
 
-    private void onDataLoaded(ProxyStore.LoadResult result) {
+    private void onDataLoaded(ProxyStore.LoadResult result, boolean keepHealth) {
+        boolean firstLoad = !dataReady;
+        if (!keepHealth) {
+            resetHealthState();
+        } else {
+            cancelBulkTest(false);
+            Set<String> keys = new HashSet<>();
+            for (Proxy p : result.list) keys.add(p.proxy);
+            testResults.keySet().retainAll(keys);
+            testingNow.retainAll(keys);
+        }
         allProxies.clear();
         allProxies.addAll(result.list);
         dataTimestamp = result.timestamp;
         dataFromOnline = result.fromOnline;
+        dataSource = result.source;
         dataReady = true;
         showLoading(false);
         updateStats();
         applyFilters();
+        if (firstLoad) {
+            schedulePeriodicSync();
+            maybeAutoSync();
+            mainHandler.postDelayed(this::maybeAutoCheckUpdate, 1200);
+        }
+    }
+
+    private void schedulePeriodicSync() {
+        mainHandler.removeCallbacks(periodicSyncRunnable);
+        mainHandler.postDelayed(periodicSyncRunnable, SYNC_INTERVAL_MS);
+    }
+
+    private void maybeAutoSync() {
+        long last = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getLong(KEY_LAST_SYNC_ATTEMPT, 0L);
+        long now = System.currentTimeMillis();
+        if (last <= 0 || now - last >= SYNC_INTERVAL_MS || now < last) {
+            syncUpstream(true);
+        }
+    }
+
+    private void startManualSync() {
+        if (updating) {
+            toast("正在同步节点，请稍候…");
+            return;
+        }
+        syncUpstream(false);
+    }
+
+    /** 从原仓库 proxifly/free-proxy-list 拉取最新节点数据（每 5 分钟自动执行一次）。 */
+    private void syncUpstream(boolean silent) {
+        if (updating) return;
+        updating = true;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putLong(KEY_LAST_SYNC_ATTEMPT, System.currentTimeMillis()).apply();
+        btnUpdate.setText(R.string.syncing);
+        btnUpdate.setAlpha(0.65f);
+        btnUpdate.setClickable(false);
+        final Context app = getApplicationContext();
+        final String[] bases = {UPSTREAM_RAW_BASE, UPSTREAM_CDN_BASE};
+        ioExecutor.execute(() -> {
+            Exception last = null;
+            for (String base : bases) {
+                try {
+                    String dataText = httpGet(base + "proxies/all/data.json");
+                    List<Proxy> list = ProxyStore.parseArray(dataText, app);
+                    if (list.isEmpty()) throw new IOException("返回数据为空");
+                    String metaText = null;
+                    try {
+                        metaText = httpGet(base + "proxies/meta/data.json");
+                    } catch (Exception ignored) {
+                    }
+                    String ts = metaText != null ? ProxyStore.parseTimestamp(metaText) : "";
+                    if (ts.isEmpty()) ts = nowIso();
+                    String cacheMeta = "{\"timestamp\":\"" + ts + "\",\"source\":\""
+                            + ProxyStore.SOURCE_UPSTREAM + "\"}";
+                    ProxyStore.saveOnline(app, dataText, cacheMeta);
+                    final ProxyStore.LoadResult result = new ProxyStore.LoadResult(
+                            list, ts, true, ProxyStore.SOURCE_UPSTREAM);
+                    mainHandler.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        finishUpdating();
+                        onDataLoaded(result, true);
+                        if (resumed) schedulePeriodicSync();
+                        if (!silent) toast("已从原仓库同步 " + formatCount(list.size()) + " 条节点");
+                    });
+                    return;
+                } catch (Exception e) {
+                    last = e;
+                }
+            }
+            final String msg = last == null || last.getMessage() == null
+                    ? "网络不可用" : last.getMessage();
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                finishUpdating();
+                if (!silent) toast("节点同步失败：" + msg + "，继续使用本地数据");
+            });
+        });
+    }
+
+    private void finishUpdating() {
+        updating = false;
+        btnUpdate.setText(R.string.sync_now);
+        btnUpdate.setAlpha(1f);
+        btnUpdate.setClickable(true);
+    }
+
+    private String httpGet(String url) throws IOException {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(20000);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.1 (Android)");
+            conn.setRequestProperty("Accept", "application/json,text/plain,*/*");
+            conn.setRequestProperty("Cache-Control", "no-cache");
+            int code = conn.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                throw new IOException("HTTP " + code);
+            }
+            try (InputStream in = conn.getInputStream()) {
+                return ProxyStore.readStream(in);
+            }
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     private void showLoading(boolean loading) {
@@ -339,9 +531,31 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         tvCountSocks5.setText(formatCount(protocolCounts.getOrDefault("socks5", 0)));
 
         String time = formatTime(dataTimestamp);
-        String suffix = dataFromOnline ? " · 在线数据" : "";
-        tvSubtitle.setText("更新于 " + time + " · 共 " + formatCount(allProxies.size())
-                + " 条 · " + countries.size() + " 个地区" + suffix);
+        tvSubtitle.setText(sourceLabel() + " · 更新于 " + time + " · 共 "
+                + formatCount(allProxies.size()) + " 条 · " + countries.size() + " 个地区");
+    }
+
+    private String sourceLabel() {
+        switch (dataSource) {
+            case ProxyStore.SOURCE_UPSTREAM:
+                return "原仓库同步 · 每5分钟自动";
+            case ProxyStore.SOURCE_ONLINE:
+                return "中文版仓库缓存";
+            default:
+                return "内置离线数据";
+        }
+    }
+
+    // ---------- 筛选 ----------
+
+    private boolean matchesBaseFilters(Proxy p, String q) {
+        if (protocolFilter != null && !protocolFilter.equals(p.protocol)) return false;
+        if (anonymityFilter != null && !anonymityFilter.equals(p.anonym)) return false;
+        if (countryFilter != null && !countryFilter.equals(p.countryCode)) return false;
+        if (httpsOnly && !p.https) return false;
+        if (favOnly && !favorites.contains(p.proxy)) return false;
+        if (!q.isEmpty() && !p.matches(q)) return false;
+        return true;
     }
 
     private void applyFilters() {
@@ -349,12 +563,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         String q = etSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
         filtered.clear();
         for (Proxy p : allProxies) {
-            if (protocolFilter != null && !protocolFilter.equals(p.protocol)) continue;
-            if (anonymityFilter != null && !anonymityFilter.equals(p.anonym)) continue;
-            if (countryFilter != null && !countryFilter.equals(p.countryCode)) continue;
-            if (httpsOnly && !p.https) continue;
-            if (favOnly && !favorites.contains(p.proxy)) continue;
-            if (!q.isEmpty() && !p.matches(q)) continue;
+            if (!matchesBaseFilters(p, q)) continue;
+            if (aliveOnly && !isAlive(p)) continue;
             filtered.add(p);
         }
         adapter.notifyDataSetChanged();
@@ -369,6 +579,15 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         refreshChipStates();
     }
 
+    private List<Proxy> collectBaseFiltered() {
+        String q = etSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
+        List<Proxy> list = new ArrayList<>();
+        for (Proxy p : allProxies) {
+            if (matchesBaseFilters(p, q)) list.add(p);
+        }
+        return list;
+    }
+
     private void refreshChipStates() {
         chipAnonAll.setSelected(anonymityFilter == null);
         chipAnonTransparent.setSelected("透明".equals(anonymityFilter));
@@ -376,6 +595,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         chipAnonElite.setSelected("高匿".equals(anonymityFilter));
         chipHttps.setSelected(httpsOnly);
         chipFav.setSelected(favOnly);
+        chipAlive.setSelected(aliveOnly);
         chipCountry.setSelected(countryFilter != null);
         chipCountry.setText(countryFilter == null ? "国家/地区" : "国家：" + CountryNames.zh(countryFilter));
         cardHttp.setSelected("http".equals(protocolFilter));
@@ -390,10 +610,157 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         countryFilter = null;
         httpsOnly = false;
         favOnly = false;
+        aliveOnly = false;
         etSearch.setText("");
         hideKeyboard();
         if (dataReady) applyFilters();
     }
+
+    // ---------- 测活 / 可用筛选 ----------
+
+    private boolean isAlive(Proxy p) {
+        String r = testResults.get(p.proxy);
+        return r != null && r.startsWith("延迟");
+    }
+
+    private int aliveCount() {
+        int n = 0;
+        for (Proxy p : allProxies) {
+            if (isAlive(p)) n++;
+        }
+        return n;
+    }
+
+    private void onBulkTestClick() {
+        if (batchRunning) {
+            cancelBulkTest(true);
+            return;
+        }
+        final List<Proxy> targets = collectBaseFiltered();
+        if (targets.isEmpty()) {
+            toast("当前筛选结果为空，没有可检测的节点");
+            return;
+        }
+        if (targets.size() <= 60) {
+            startBulkTest(targets);
+            return;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("批量测活")
+                .setMessage("将检测当前筛选出的 " + formatCount(targets.size())
+                        + " 个节点的 TCP 端口连通性（超时 1.8 秒），节点较多时可能持续数分钟，"
+                        + "期间可再次点击「测活」停止。\n\n"
+                        + "注意：可用仅表示 TCP 端口可连接，不保证代理协议实际可用。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("开始测活", (d, w) -> startBulkTest(targets))
+                .show();
+    }
+
+    private void startBulkTest(List<Proxy> targets) {
+        if (batchRunning) return;
+        batchRunning = true;
+        batchActive = true;
+        final int gen = ++batchGeneration;
+        batchTotal = targets.size();
+        batchTested = 0;
+        batchAlive = 0;
+        chipTestAll.setSelected(true);
+        chipTestAll.setText("停止 0/" + formatCount(batchTotal));
+        final AtomicInteger tested = new AtomicInteger(0);
+        final AtomicInteger alive = new AtomicInteger(0);
+        final AtomicLong lastUi = new AtomicLong(0);
+        for (Proxy p : targets) testResults.put(p.proxy, "检测中…");
+        adapter.notifyDataSetChanged();
+        for (final Proxy p : targets) {
+            healthExecutor.execute(() -> {
+                if (gen != batchGeneration || !batchActive) return;
+                long start = System.nanoTime();
+                boolean ok = false;
+                try (Socket socket = new Socket()) {
+                    socket.connect(new InetSocketAddress(p.ip, p.port), BATCH_TIMEOUT_MS);
+                    ok = true;
+                } catch (Exception ignored) {
+                }
+                if (gen != batchGeneration) return;
+                long ms = Math.max(0L, (System.nanoTime() - start) / 1_000_000L);
+                testResults.put(p.proxy, ok ? "延迟 " + ms + " ms" : "连接失败");
+                final int doneN = tested.incrementAndGet();
+                final int aliveN = ok ? alive.incrementAndGet() : alive.get();
+                final boolean isFinal = doneN >= batchTotal;
+                boolean post = isFinal;
+                if (!isFinal) {
+                    long now = System.currentTimeMillis();
+                    long prev = lastUi.get();
+                    if (now - prev >= 250 && lastUi.compareAndSet(prev, now)) post = true;
+                }
+                if (post) {
+                    mainHandler.post(() -> updateBatchProgress(gen, doneN, aliveN, isFinal));
+                }
+            });
+        }
+    }
+
+    private void updateBatchProgress(int gen, int done, int alive, boolean finish) {
+        if (gen != batchGeneration) return;
+        batchTested = done;
+        batchAlive = alive;
+        if (finish) {
+            finishBatch(gen);
+            return;
+        }
+        chipTestAll.setText("停止 " + formatCount(done) + "/" + formatCount(batchTotal));
+        if (aliveOnly) applyFilters();
+        else adapter.notifyDataSetChanged();
+    }
+
+    private void finishBatch(int gen) {
+        if (gen != batchGeneration) return;
+        batchRunning = false;
+        batchActive = false;
+        chipTestAll.setSelected(false);
+        chipTestAll.setText(R.string.bulk_test);
+        if (aliveOnly) applyFilters();
+        else adapter.notifyDataSetChanged();
+        toast("测活完成：可用 " + formatCount(batchAlive) + " / " + formatCount(batchTotal)
+                + " 个（TCP 端口可连接）");
+    }
+
+    private void cancelBulkTest(boolean notifyUser) {
+        if (!batchRunning && !batchActive) return;
+        batchActive = false;
+        batchRunning = false;
+        batchGeneration++;
+        clearTestingPlaceholders();
+        chipTestAll.setSelected(false);
+        chipTestAll.setText(R.string.bulk_test);
+        if (notifyUser) {
+            adapter.notifyDataSetChanged();
+            toast("已停止测活");
+        }
+    }
+
+    private void clearTestingPlaceholders() {
+        Iterator<Map.Entry<String, String>> it = testResults.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, String> e = it.next();
+            if ("检测中…".equals(e.getValue())) it.remove();
+        }
+    }
+
+    private void resetHealthState() {
+        batchActive = false;
+        batchRunning = false;
+        batchGeneration++;
+        testResults.clear();
+        testingNow.clear();
+        aliveOnly = false;
+        if (chipTestAll != null) {
+            chipTestAll.setSelected(false);
+            chipTestAll.setText(R.string.bulk_test);
+        }
+    }
+
+    // ---------- 复制 / 导出 ----------
 
     private void copyFilteredList() {
         if (filtered.isEmpty()) {
@@ -453,82 +820,299 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         });
     }
 
-    private void startOnlineUpdate() {
-        if (updating) return;
-        updating = true;
-        btnUpdate.setText("更新中…");
-        btnUpdate.setAlpha(0.65f);
-        btnUpdate.setClickable(false);
-        final String[] bases = {CDN_BASE, RAW_BASE};
-        ioExecutor.execute(() -> {
-            Exception last = null;
+    // ---------- 软件自身更新 ----------
+
+    private void maybeAutoCheckUpdate() {
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        long last = sp.getLong(KEY_LAST_UPDATE_CHECK, 0L);
+        long now = System.currentTimeMillis();
+        if (last > 0 && now >= last && now - last < UPDATE_CHECK_INTERVAL_MS) return;
+        checkAppUpdate(true, false);
+    }
+
+    private void checkAppUpdate(boolean auto, boolean userTriggered) {
+        if (checkingUpdate) {
+            if (userTriggered) toast("正在检查更新…");
+            return;
+        }
+        checkingUpdate = true;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putLong(KEY_LAST_UPDATE_CHECK, System.currentTimeMillis()).apply();
+        if (userTriggered) toast("正在检查更新…");
+        netExecutor.execute(() -> {
+            AppUpdater.UpdateInfo info = null;
+            String err = null;
+            final String[] bases = {RAW_BASE, CDN_BASE};
             for (String base : bases) {
                 try {
-                    String dataText = httpGet(base + "proxies/all/data.json");
-                    List<Proxy> list = ProxyStore.parseArray(dataText);
-                    if (list.isEmpty()) throw new IOException("返回数据为空");
-                    String metaText = null;
-                    try {
-                        metaText = httpGet(base + "proxies/meta/data.json");
-                    } catch (Exception ignored) {
-                    }
-                    String ts = metaText != null ? ProxyStore.parseTimestamp(metaText) : "";
-                    if (ts.isEmpty()) {
-                        ts = nowIso();
-                        metaText = "{\"timestamp\":\"" + ts + "\"}";
-                    }
-                    ProxyStore.saveOnline(getApplicationContext(), dataText, metaText);
-                    final ProxyStore.LoadResult result =
-                            new ProxyStore.LoadResult(list, ts, true);
-                    mainHandler.post(() -> {
-                        if (isFinishing() || isDestroyed()) return;
-                        finishUpdating();
-                        onDataLoaded(result);
-                        toast("已更新：" + formatCount(list.size()) + " 条代理");
-                    });
-                    return;
+                    info = AppUpdater.parseVersionJson(httpGet(base + "version.json"));
+                    break;
                 } catch (Exception e) {
-                    last = e;
+                    err = e.getMessage();
                 }
             }
-            final String msg = last == null || last.getMessage() == null
-                    ? "网络不可用" : last.getMessage();
+            if (info == null) {
+                try {
+                    info = AppUpdater.parseReleaseJson(httpGet(RELEASES_API));
+                } catch (Exception e) {
+                    err = e.getMessage();
+                }
+            }
+            final AppUpdater.UpdateInfo found = info;
+            final String fetchErr = err;
             mainHandler.post(() -> {
+                checkingUpdate = false;
                 if (isFinishing() || isDestroyed()) return;
-                finishUpdating();
-                toast("在线更新失败：" + msg + "，继续使用本地数据");
+                if (found != null) {
+                    if (found.versionCode > currentVersionCode()) {
+                        int prompted = getSharedPreferences(PREFS, MODE_PRIVATE)
+                                .getInt(KEY_PROMPTED_VERSION, 0);
+                        if (!auto || prompted != found.versionCode) {
+                            if (auto) {
+                                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                                        .putInt(KEY_PROMPTED_VERSION, found.versionCode).apply();
+                            }
+                            promptUpdate(found);
+                        }
+                    } else if (userTriggered) {
+                        toast("当前已是最新版本 v" + currentVersionName());
+                    }
+                } else if (userTriggered) {
+                    toast("检查更新失败：" + (fetchErr == null ? "网络不可用" : fetchErr));
+                }
             });
         });
     }
 
-    private void finishUpdating() {
-        updating = false;
-        btnUpdate.setText(R.string.update);
-        btnUpdate.setAlpha(1f);
-        btnUpdate.setClickable(true);
+    private void promptUpdate(final AppUpdater.UpdateInfo info) {
+        StringBuilder msg = new StringBuilder();
+        if (!info.notes.isEmpty()) msg.append(info.notes).append("\n\n");
+        if (info.size > 0) {
+            msg.append("安装包大小：").append(AppUpdater.humanSize(info.size)).append("\n");
+        }
+        msg.append("更新来源：ETQWFD/free-proxy-list-zh\n")
+                .append("下载完成后会自动调起系统安装并覆盖旧版本（需允许安装未知应用）。");
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("发现新版本 v" + info.versionName)
+                .setMessage(msg.toString())
+                .setNegativeButton("稍后", null)
+                .setPositiveButton("下载并安装", (d, w) -> requestInstallAndDownload(info))
+                .show();
     }
 
-    private String httpGet(String url) throws IOException {
-        HttpURLConnection conn = null;
+    private boolean hasInstallPermission() {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                || getPackageManager().canRequestPackageInstalls();
+    }
+
+    private void requestInstallAndDownload(AppUpdater.UpdateInfo info) {
+        if (!hasInstallPermission()) {
+            pendingUpdateAfterPermission = info;
+            toast("请允许「" + getString(R.string.app_name) + "」安装未知应用，返回后自动开始下载");
+            openInstallPermissionSettings();
+            return;
+        }
+        startDownloadUpdate(info);
+    }
+
+    private void openInstallPermissionSettings() {
         try {
-            conn = (HttpURLConnection) new URL(url).openConnection();
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(20000);
-            conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.0 (Android)");
-            conn.setRequestProperty("Accept", "application/json,text/plain,*/*");
-            conn.setRequestProperty("Cache-Control", "no-cache");
-            int code = conn.getResponseCode();
-            if (code != HttpURLConnection.HTTP_OK) {
-                throw new IOException("HTTP " + code);
-            }
-            try (InputStream in = conn.getInputStream()) {
-                return ProxyStore.readStream(in);
-            }
-        } finally {
-            if (conn != null) conn.disconnect();
+            Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Exception e) {
+            toast("无法打开安装权限设置：" + e.getMessage());
         }
     }
+
+    private void startDownloadUpdate(final AppUpdater.UpdateInfo info) {
+        if (downloadingApp) {
+            toast("正在下载更新…");
+            return;
+        }
+        downloadingApp = true;
+        showDownloadDialog(info);
+        final Context app = getApplicationContext();
+        downloadExecutor.execute(() -> {
+            File dir = new File(getCacheDir(), "updates");
+            if (!dir.exists() && !dir.mkdirs()) {
+                mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    downloadingApp = false;
+                    dismissDownloadDialog();
+                    toast("更新下载失败：无法创建更新目录");
+                });
+                return;
+            }
+            File tmp = new File(dir, "update-" + info.versionCode + ".apk.tmp");
+            File outFile = new File(dir, "update-" + info.versionCode + ".apk");
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(info.apkUrl).openConnection();
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.1 (Android)");
+                conn.setRequestProperty("Accept", "application/vnd.android.package-archive,*/*");
+                conn.setRequestProperty("Cache-Control", "no-cache");
+                int code = conn.getResponseCode();
+                if (code != HttpURLConnection.HTTP_OK) throw new IOException("HTTP " + code);
+                long total = conn.getContentLengthLong();
+                if (total <= 0) total = info.size;
+                long done = 0;
+                long lastPost = 0;
+                try (InputStream in = conn.getInputStream();
+                     FileOutputStream out = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[32 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        out.write(buf, 0, n);
+                        done += n;
+                        long now = System.currentTimeMillis();
+                        if (now - lastPost >= 250) {
+                            lastPost = now;
+                            final long d = done;
+                            final long t = total;
+                            mainHandler.post(() -> updateDownloadProgress(d, t));
+                        }
+                    }
+                    out.flush();
+                    try {
+                        out.getFD().sync();
+                    } catch (IOException ignored) {
+                    }
+                }
+                if (total > 0 && done != total) {
+                    throw new IOException("下载不完整");
+                }
+                if (!info.sha256.isEmpty()) {
+                    String actual = AppUpdater.sha256(tmp);
+                    if (!info.sha256.equalsIgnoreCase(actual)) {
+                        throw new IOException("安装包校验失败（SHA-256 不匹配）");
+                    }
+                }
+                if (outFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    outFile.delete();
+                }
+                if (!tmp.renameTo(outFile)) throw new IOException("无法保存安装包");
+                final File finalApk = outFile;
+                mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    downloadingApp = false;
+                    dismissDownloadDialog();
+                    toast("更新下载完成，正在调起安装…");
+                    launchApkInstaller(finalApk);
+                });
+            } catch (Exception e) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+                final String msg = e.getMessage() == null ? "网络错误" : e.getMessage();
+                mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    downloadingApp = false;
+                    dismissDownloadDialog();
+                    toast("更新下载失败：" + msg);
+                });
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
+    private void showDownloadDialog(AppUpdater.UpdateInfo info) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(24);
+        box.setPadding(pad, dp(8), pad, 0);
+        downloadStatus = new TextView(this);
+        downloadStatus.setText("正在连接下载服务器…");
+        downloadStatus.setTextColor(getResources().getColor(R.color.text_secondary, getTheme()));
+        downloadStatus.setTextSize(13f);
+        downloadProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        downloadProgress.setMax(100);
+        downloadProgress.setIndeterminate(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        box.addView(downloadStatus);
+        box.addView(downloadProgress, lp);
+        downloadDialog = new MaterialAlertDialogBuilder(this)
+                .setTitle("正在下载更新 v" + info.versionName)
+                .setView(box)
+                .setCancelable(false)
+                .create();
+        downloadDialog.show();
+    }
+
+    private void updateDownloadProgress(long done, long total) {
+        if (downloadDialog == null || !downloadDialog.isShowing()) return;
+        if (downloadProgress != null) {
+            downloadProgress.setIndeterminate(false);
+            int pct = total > 0 ? (int) Math.min(100, done * 100 / total) : 0;
+            downloadProgress.setProgress(pct);
+        }
+        if (downloadStatus != null) {
+            String text = AppUpdater.humanSize(done) + " / " + AppUpdater.humanSize(total);
+            if (total > 0) text += "（" + Math.min(100, done * 100 / total) + "%）";
+            downloadStatus.setText(text);
+        }
+    }
+
+    private void dismissDownloadDialog() {
+        try {
+            if (downloadDialog != null && downloadDialog.isShowing()) downloadDialog.dismiss();
+        } catch (Exception ignored) {
+        }
+        downloadDialog = null;
+        downloadProgress = null;
+        downloadStatus = null;
+    }
+
+    private void launchApkInstaller(File apk) {
+        if (apk == null || !apk.isFile()) {
+            toast("安装包不存在，请重新检查更新");
+            return;
+        }
+        if (!hasInstallPermission()) {
+            pendingInstallApk = apk;
+            toast("请允许安装未知应用，返回后自动继续安装");
+            openInstallPermissionSettings();
+            return;
+        }
+        try {
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".files", apk);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            toast("无法调起系统安装程序：" + e.getMessage());
+        }
+    }
+
+    private int currentVersionCode() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                return (int) info.getLongVersionCode();
+            }
+            return info.versionCode;
+        } catch (Exception e) {
+            return 1;
+        }
+    }
+
+    private String currentVersionName() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (info.versionName != null) return info.versionName;
+        } catch (Exception ignored) {
+        }
+        return "1.0.0";
+    }
+
+    // ---------- 弹窗 ----------
 
     private void showCountryDialog() {
         if (!dataReady) return;
@@ -602,26 +1186,31 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     }
 
     private void showAboutDialog() {
-        String version = "1.0.0";
-        try {
-            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
-            if (info.versionName != null) version = info.versionName;
-        } catch (Exception ignored) {
-        }
+        String version = currentVersionName();
         String msg = "版本：" + version + "（简体中文版）\n\n"
-                + "这是 proxifly/free-proxy-list 的非官方简体中文安卓客户端，"
-                + "使用原生 Java 编写，支持 Android 6.0 及以上，32 位 / 64 位设备通用。\n\n"
-                + "数据来源：Proxifly Free Proxy List（github.com/proxifly/free-proxy-list），"
-                + "遵循 GNU GPL-3.0 许可证。\n"
-                + "当前数据时间：" + formatTime(dataTimestamp)
-                + (dataFromOnline ? "（在线更新数据）" : "（内置离线数据）") + "\n"
+                + "节点数据：每 5 分钟自动从原仓库 proxifly/free-proxy-list 拉取最新节点并中文化显示；"
+                + "切回应用时若距上次同步超过 5 分钟会立即同步。\n"
+                + "软件更新：自动检查本仓库 ETQWFD/free-proxy-list-zh 的 version.json，"
+                + "发现新版本后自动下载 APK 并调起系统安装替换。\n"
+                + "可用筛选：点击「测活」批量检测当前列表的 TCP 端口连通性，"
+                + "再点「仅可用」筛选可连接节点（仅代表端口可连接，不保证代理协议可用）。\n\n"
+                + "当前数据：" + sourceLabel() + " · " + formatTime(dataTimestamp) + "\n"
                 + "项目仓库：" + REPO_URL + "\n\n"
+                + "数据来源：Proxifly Free Proxy List（github.com/proxifly/free-proxy-list），"
+                + "遵循 GNU GPL-3.0 许可证；原生 Java 编写，支持 Android 6.0 及以上。\n"
                 + "免责声明：免费代理来自公开网络，其可用性、速度与隐私安全无法保证；"
                 + "请勿用于登录账号、支付等敏感操作，并遵守所在地法律法规。";
         new MaterialAlertDialogBuilder(this)
                 .setTitle("关于「免费代理列表」")
                 .setMessage(msg)
-                .setPositiveButton("确定", null)
+                .setNegativeButton("关闭", null)
+                .setNeutralButton("项目主页", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(REPO_URL)));
+                    } catch (Exception ignored) {
+                    }
+                })
+                .setPositiveButton("检查更新", (d, w) -> checkAppUpdate(false, true))
                 .show();
     }
 
@@ -651,6 +1240,10 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
 
     @Override
     public void onTest(Proxy p) {
+        if (batchRunning) {
+            toast("正在批量测活，请稍候或先停止再单条检测");
+            return;
+        }
         if (!testingNow.add(p.proxy)) return;
         testResults.put(p.proxy, "检测中…");
         adapter.notifyDataSetChanged();
@@ -661,7 +1254,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             long start = System.nanoTime();
             boolean ok = false;
             try (Socket socket = new Socket()) {
-                socket.connect(new InetSocketAddress(host, port), 4000);
+                socket.connect(new InetSocketAddress(host, port), SINGLE_TIMEOUT_MS);
                 ok = true;
             } catch (Exception ignored) {
             }
@@ -669,9 +1262,51 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             testResults.put(key, ok ? "延迟 " + ms + " ms" : "连接失败");
             testingNow.remove(key);
             mainHandler.post(() -> {
-                if (!isFinishing() && !isDestroyed()) adapter.notifyDataSetChanged();
+                if (isFinishing() || isDestroyed()) return;
+                if (aliveOnly) applyFilters();
+                else adapter.notifyDataSetChanged();
             });
         });
+    }
+
+    // ---------- 生命周期 ----------
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        resumed = true;
+        if (pendingUpdateAfterPermission != null && hasInstallPermission()) {
+            AppUpdater.UpdateInfo info = pendingUpdateAfterPermission;
+            pendingUpdateAfterPermission = null;
+            startDownloadUpdate(info);
+        } else if (pendingInstallApk != null && hasInstallPermission()) {
+            File apk = pendingInstallApk;
+            pendingInstallApk = null;
+            launchApkInstaller(apk);
+        }
+        if (dataReady) {
+            schedulePeriodicSync();
+            maybeAutoSync();
+            maybeAutoCheckUpdate();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        resumed = false;
+        mainHandler.removeCallbacks(periodicSyncRunnable);
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        dismissDownloadDialog();
+        mainHandler.removeCallbacksAndMessages(null);
+        ioExecutor.shutdownNow();
+        netExecutor.shutdownNow();
+        healthExecutor.shutdownNow();
+        downloadExecutor.shutdownNow();
     }
 
     // ---------- 工具方法 ----------
@@ -726,13 +1361,5 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
         fmt.setTimeZone(TimeZone.getTimeZone("UTC"));
         return fmt.format(new Date());
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        ioExecutor.shutdownNow();
-        netExecutor.shutdownNow();
-        mainHandler.removeCallbacksAndMessages(null);
     }
 }

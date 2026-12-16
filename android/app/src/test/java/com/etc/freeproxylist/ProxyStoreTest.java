@@ -4,6 +4,10 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import android.content.Context;
+
+import androidx.test.core.app.ApplicationProvider;
+
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -50,6 +54,23 @@ public class ProxyStoreTest {
         assertEquals("高匿", c.anonym);
         assertEquals("中国香港", c.countryName);
         assertEquals("未知", c.city);
+    }
+
+    @Test
+    public void parseUpstreamEnglishDataWithLocalization() throws Exception {
+        String json = "[{\"proxy\":\"http://1.2.3.4:8080\",\"protocol\":\"http\","
+                + "\"ip\":\"1.2.3.4\",\"port\":8080,\"https\":true,"
+                + "\"anonymity\":\"anonymous\",\"score\":2,"
+                + "\"geolocation\":{\"country\":\"RU\",\"city\":\"Moscow\"}}]";
+        Context ctx = ApplicationProvider.getApplicationContext();
+        List<Proxy> list = ProxyStore.parseArray(json, ctx);
+        assertEquals(1, list.size());
+        Proxy p = list.get(0);
+        assertEquals("匿名", p.anonym);
+        assertEquals("俄罗斯", p.countryName);
+        assertEquals("莫斯科", p.city);
+        assertTrue(p.https);
+        assertEquals("未知", ProxyStore.translateCity("Unknown", "US"));
     }
 
     @Test

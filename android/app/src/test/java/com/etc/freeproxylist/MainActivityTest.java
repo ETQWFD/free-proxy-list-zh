@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Dialog;
+import android.content.Context;
 import android.os.Looper;
 import android.view.View;
 import android.widget.EditText;
@@ -13,6 +14,9 @@ import android.widget.TextView;
 
 import androidx.recyclerview.widget.RecyclerView;
 
+import androidx.test.core.app.ApplicationProvider;
+
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -24,6 +28,16 @@ import org.robolectric.shadows.ShadowDialog;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
 public class MainActivityTest {
+
+    @Before
+    public void skipAutomaticNetwork() {
+        Context app = ApplicationProvider.getApplicationContext();
+        long now = System.currentTimeMillis();
+        app.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE).edit()
+                .putLong(MainActivity.KEY_LAST_SYNC_ATTEMPT, now)
+                .putLong(MainActivity.KEY_LAST_UPDATE_CHECK, now)
+                .commit();
+    }
 
     private void waitForText(TextView tv, String expected, long timeoutMs) throws InterruptedException {
         long deadline = System.currentTimeMillis() + timeoutMs;
@@ -111,6 +125,26 @@ public class MainActivityTest {
             shadowOf(Looper.getMainLooper()).idle();
             assertEquals("已收藏", btnFav.getText().toString());
         }
+
+        // “仅可用”筛选：注入一条可用结果后应只剩 1 条
+        activity.findViewById(R.id.btnReset).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        Proxy aliveProxy = activity.allProxies.get(0);
+        activity.testResults.put(aliveProxy.proxy, "延迟 12 ms");
+        activity.findViewById(R.id.chipAlive).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("共 1 条 / 13,002", tvResult.getText().toString());
+        assertEquals(1, rv.getAdapter().getItemCount());
+        activity.findViewById(R.id.chipAlive).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(13002, rv.getAdapter().getItemCount());
+
+        // 点击“测活”会先弹出批量测活确认框（不实际发起网络检测）
+        activity.findViewById(R.id.chipTestAll).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        Dialog testDialog = ShadowDialog.getLatestDialog();
+        assertNotNull(testDialog);
+        testDialog.dismiss();
 
         controller.destroy();
     }

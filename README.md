@@ -27,7 +27,7 @@
 > **项目说明**：本项目是 [proxifly/free-proxy-list](https://github.com/proxifly/free-proxy-list) 的非官方简体中文版，原项目采用 GPL-3.0 许可证。本仓库完成了三项工作：
 > 1. 将 README、贡献指南、许可证参考译文与代理数据的中文可读字段本地化（匿名度、Unknown、常用城市名；无通用中文译名的偏远小镇保留原文）；
 > 2. 新增原生安卓客户端源码（`android/`），中文界面、内置离线数据；
-> 3. 提供可直接安装的 APK（`dist/free-proxy-list-zh-v1.0.0.apk`，并同步发布在 Releases）。
+> 3. 提供可直接安装的 APK（`dist/free-proxy-list-zh-v1.1.0.apk`，并同步发布在 Releases）。
 
 ## 📱 安卓客户端（新增）
 
@@ -39,15 +39,17 @@
 - 🔎 **中文界面**：协议、匿名度、国家/地区、城市全部中文化展示
 - 🗂️ **多维筛选**：点击顶部协议卡片按 HTTP / HTTPS / SOCKS4 / SOCKS5 筛选；支持匿名度（透明 / 匿名 / 高匿）、仅 HTTPS、仅收藏、国家/地区选择器与关键词搜索
 - ⭐ **收藏与复制**：一键收藏常用代理，点击复制完整代理地址（如 `socks5://1.2.3.4:1080`）
-- ⚡ **连通性检测**：对单条代理发起 TCP 连接测试并显示延迟
+- ⚡ **单条检测**：对单条代理发起 TCP 连接测试并显示延迟
+- ✅ **批量测活 + 仅可用筛选**：点击「测活」批量检测当前筛选列表的 TCP 端口连通性（带进度，可随时停止），测完后点「仅可用」只看可连接节点；检测结果仅代表 TCP 端口可连接，不保证代理协议实际可用
 - 📤 **导出与分享**：把当前筛选结果一键复制或导出为 `.txt` 文件分享
-- 🔄 **在线更新**：联网时一键从本仓库拉取最新数据，失败自动回退本地内置数据
+- 🔄 **节点自动同步（原仓库）**：应用每 5 分钟自动从上游原仓库 `proxifly/free-proxy-list` 拉取最新 `proxies/all/data.json`，按内置映射表实时中文化显示并缓存；切回应用时若距上次同步超过 5 分钟会立即同步，也可点右上角「同步节点」手动刷新，网络失败时继续使用本地缓存
+- ⬆️ **软件自更新（本仓库）**：启动后自动检查（也可在「关于 → 检查更新」手动触发）本仓库根目录的 `version.json`（备用 GitHub Release API），发现新版本会提示并自动下载 APK，校验 SHA-256 后调起系统安装覆盖旧版
 
 **下载方式：**
 
 - 最新版：[Releases 页面](https://github.com/ETQWFD/free-proxy-list-zh/releases/latest)
-- 仓库内文件：[`dist/free-proxy-list-zh-v1.0.0.apk`](dist/free-proxy-list-zh-v1.0.0.apk)
-- 直链下载：<https://github.com/ETQWFD/free-proxy-list-zh/raw/main/dist/free-proxy-list-zh-v1.0.0.apk>
+- 仓库内文件：[`dist/free-proxy-list-zh-v1.1.0.apk`](dist/free-proxy-list-zh-v1.1.0.apk)
+- 直链下载：<https://github.com/ETQWFD/free-proxy-list-zh/raw/main/dist/free-proxy-list-zh-v1.1.0.apk>
 
 **从源码构建：**
 
