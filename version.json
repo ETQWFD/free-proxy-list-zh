@@ -1,8 +1,8 @@
 {
-  "versionCode": 10100,
-  "versionName": "1.1.0",
-  "apkUrl": "https://github.com/ETQWFD/free-proxy-list-zh/releases/download/v1.1.0/free-proxy-list-zh-v1.1.0.apk",
-  "sha256": "cbf0933daabbc36a9ca59f093ea4e66b030475614e09cab26566d8375f96218c",
-  "size": 4666332,
-  "notes": "1. 节点数据每 5 分钟自动从原仓库 proxifly/free-proxy-list 同步并实时中文化；\n2. 新增批量测活（TCP 端口连通性）与「仅可用」筛选，可筛选可用节点；\n3. 软件自更新改为从本仓库检查 version.json/Release，自动下载 APK 并校验 SHA-256 后调起系统安装替换；\n4. 同步失败自动回退缓存，切回应用时过期立即刷新。"
+  "versionCode": 10200,
+  "versionName": "1.2.0",
+  "apkUrl": "https://github.com/ETQWFD/free-proxy-list-zh/releases/download/v1.2.0/free-proxy-list-zh-v1.2.0.apk",
+  "sha256": "f7ad30ba9dd04b2b570e628a03980e4d2a54e24e2eafc0f32f88eab30d03ad1f",
+  "size": 40123135,
+  "notes": "1. 测速改为真实代理链路检测：完整走 HTTP/HTTPS/SOCKS4/SOCKS5 协议握手并通过代理请求 204 探测地址，仅 HTTP 200/204 才判可用，延迟包含建连+握手+首包响应，失败显示真实原因；\n2. 集成 mihomo 1.19.35（Clash Meta）原生内核（arm64-v8a + armeabi-v7a）与 Android VpnService 全局代理；\n3. 节点卡片右侧新增「启用代理」按钮：点击并授予系统 VPN 权限后启用该节点代理，状态栏常驻「已锁定」通知，应用顶部同步显示已锁定状态条；\n4. 本地 SOCKS5 中继支持把节点按 HTTP/HTTPS/SOCKS4/SOCKS5 真实协议转发；支持停止代理与点击其他节点直接切换；\n5. 批量真实测速最多 48 并发且期间暂停节点同步防打断；修复 5 分钟同步/更新检查流程，保留原仓库节点每 5 分钟自动拉取与软件自更新。"
 }

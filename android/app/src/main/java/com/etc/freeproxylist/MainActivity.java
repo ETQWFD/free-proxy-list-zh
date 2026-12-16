@@ -1,13 +1,18 @@
 package com.etc.freeproxylist;
 
+import android.Manifest;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
+import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -30,6 +35,7 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -72,7 +78,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * 免费代理列表（Proxifly 简体中文版）主界面。
  * 节点数据每 5 分钟自动从原仓库 proxifly/free-proxy-list 拉取并中文化显示；
  * 软件自身更新从 ETQWFD/free-proxy-list-zh 检查并自动下载 APK 调起替换安装；
- * 支持批量 TCP 测活与「仅可用」筛选。
+ * 支持真实代理链路测速与「仅可用」筛选；点击节点右侧「启用代理」后通过
+ * VpnService 授权启动 Clash（mihomo）内核，建立系统级全局代理并在通知栏显示「已锁定」。
  */
 public class MainActivity extends AppCompatActivity implements ProxyAdapter.Listener {
 
@@ -81,12 +88,15 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     static final String KEY_LAST_SYNC_ATTEMPT = "last_sync_attempt";
     static final String KEY_LAST_UPDATE_CHECK = "last_update_check";
     static final String KEY_PROMPTED_VERSION = "prompted_update_code";
+    static final String KEY_NOTIFICATION_ASKED = "notification_permission_asked";
 
     static final long SYNC_INTERVAL_MS = 5 * 60 * 1000L;
     static final long UPDATE_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000L;
-    private static final int BATCH_TIMEOUT_MS = 1800;
-    private static final int SINGLE_TIMEOUT_MS = 3000;
-    private static final int HEALTH_THREADS = 32;
+    private static final int BATCH_TIMEOUT_MS = 2500;
+    private static final int SINGLE_TIMEOUT_MS = 5000;
+    private static final int HEALTH_THREADS = 48;
+    private static final int REQUEST_VPN_PERMISSION = 2001;
+    private static final int REQUEST_NOTIFICATION_PERMISSION = 2002;
 
     /** 原仓库（节点数据来源）。 */
     private static final String UPSTREAM_RAW_BASE =
@@ -120,6 +130,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     private TextView tvResult;
     private TextView btnUpdate;
     private TextView btnAbout;
+    private TextView tvVpnStatus;
     private TextView btnCopyList;
     private TextView btnShare;
     private TextView btnReset;
@@ -176,6 +187,31 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     private AppUpdater.UpdateInfo pendingUpdateAfterPermission;
     private File pendingInstallApk;
 
+    // 全局代理 / Clash 内核状态
+    private Proxy pendingProxyForVpn;
+    private String pendingVpnProxyKey;
+    private String activeVpnProxyKey;
+    private boolean vpnReceiverRegistered;
+    private final BroadcastReceiver vpnStateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !ProxyVpnService.ACTION_STATE.equals(intent.getAction())) return;
+            boolean active = intent.getBooleanExtra(ProxyVpnService.EXTRA_ACTIVE, false);
+            String error = intent.getStringExtra(ProxyVpnService.EXTRA_ERROR);
+            if (active) {
+                pendingProxyForVpn = null;
+                pendingVpnProxyKey = null;
+            } else if (error != null && !error.isEmpty()) {
+                pendingProxyForVpn = null;
+                pendingVpnProxyKey = null;
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .remove(ProxyVpnService.KEY_VPN_ERROR).apply();
+                toast(error.startsWith("VPN 已被") ? error : "代理启动失败：" + error);
+            }
+            refreshVpnState();
+        }
+    };
+
     private final Runnable periodicSyncRunnable = new Runnable() {
         @Override
         public void run() {
@@ -195,6 +231,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         setupList();
         loadFavorites();
         setupListeners();
+        registerVpnReceiver();
         loadLocalData();
     }
 
@@ -204,6 +241,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         tvResult = findViewById(R.id.tvResult);
         btnUpdate = findViewById(R.id.btnUpdate);
         btnAbout = findViewById(R.id.btnAbout);
+        tvVpnStatus = findViewById(R.id.tvVpnStatus);
         btnCopyList = findViewById(R.id.btnCopyList);
         btnShare = findViewById(R.id.btnShare);
         btnReset = findViewById(R.id.btnReset);
@@ -356,6 +394,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         btnShare.setOnClickListener(v -> shareFilteredList());
         btnReset.setOnClickListener(v -> resetFilters());
         findViewById(R.id.btnResetEmpty).setOnClickListener(v -> resetFilters());
+        tvVpnStatus.setOnClickListener(v -> confirmStopProxy());
     }
 
     // ---------- 数据加载与同步 ----------
@@ -422,6 +461,10 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     }
 
     private void startManualSync() {
+        if (batchRunning) {
+            toast("正在批量真实测速，请先停止或等待完成后再同步节点");
+            return;
+        }
         if (updating) {
             toast("正在同步节点，请稍候…");
             return;
@@ -432,6 +475,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     /** 从原仓库 proxifly/free-proxy-list 拉取最新节点数据（每 5 分钟自动执行一次）。 */
     private void syncUpstream(boolean silent) {
         if (updating) return;
+        // 批量真实测速期间不自动同步，避免刷新数据把正在进行的检测任务清掉
+        if (batchRunning) return;
         updating = true;
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putLong(KEY_LAST_SYNC_ATTEMPT, System.currentTimeMillis()).apply();
@@ -495,7 +540,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             conn.setConnectTimeout(8000);
             conn.setReadTimeout(20000);
             conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.1 (Android)");
+            conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.2 (Android)");
             conn.setRequestProperty("Accept", "application/json,text/plain,*/*");
             conn.setRequestProperty("Cache-Control", "no-cache");
             int code = conn.getResponseCode();
@@ -647,10 +692,11 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         }
         new MaterialAlertDialogBuilder(this)
                 .setTitle("批量测活")
-                .setMessage("将检测当前筛选出的 " + formatCount(targets.size())
-                        + " 个节点的 TCP 端口连通性（超时 1.8 秒），节点较多时可能持续数分钟，"
+                .setMessage("将通过真实代理协议逐一请求 204 检测地址：完整执行 TCP 连接、协议握手和 HTTP 请求"
+                        + "（单个最长 5 秒），只有真正返回 HTTP 200/204 才标记为可用。当前筛选出 "
+                        + formatCount(targets.size()) + " 个节点，节点较多时耗时较长，"
                         + "期间可再次点击「测活」停止。\n\n"
-                        + "注意：可用仅表示 TCP 端口可连接，不保证代理协议实际可用。")
+                        + "延迟为完整代理链路耗时（含握手与首包响应），不再是 TCP 端口延迟。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("开始测活", (d, w) -> startBulkTest(targets))
                 .show();
@@ -674,16 +720,10 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         for (final Proxy p : targets) {
             healthExecutor.execute(() -> {
                 if (gen != batchGeneration || !batchActive) return;
-                long start = System.nanoTime();
-                boolean ok = false;
-                try (Socket socket = new Socket()) {
-                    socket.connect(new InetSocketAddress(p.ip, p.port), BATCH_TIMEOUT_MS);
-                    ok = true;
-                } catch (Exception ignored) {
-                }
+                ProxyChecker.Result checkResult = ProxyChecker.check(p, BATCH_TIMEOUT_MS);
+                boolean ok = checkResult.ok;
                 if (gen != batchGeneration) return;
-                long ms = Math.max(0L, (System.nanoTime() - start) / 1_000_000L);
-                testResults.put(p.proxy, ok ? "延迟 " + ms + " ms" : "连接失败");
+                testResults.put(p.proxy, checkResult.message);
                 final int doneN = tested.incrementAndGet();
                 final int aliveN = ok ? alive.incrementAndGet() : alive.get();
                 final boolean isFinal = doneN >= batchTotal;
@@ -721,8 +761,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         chipTestAll.setText(R.string.bulk_test);
         if (aliveOnly) applyFilters();
         else adapter.notifyDataSetChanged();
-        toast("测活完成：可用 " + formatCount(batchAlive) + " / " + formatCount(batchTotal)
-                + " 个（TCP 端口可连接）");
+        toast("真实测速完成：可用 " + formatCount(batchAlive) + " / " + formatCount(batchTotal)
+                + " 个（已通过代理协议请求验证）");
     }
 
     private void cancelBulkTest(boolean notifyUser) {
@@ -952,7 +992,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(30000);
                 conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.1 (Android)");
+                conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.2 (Android)");
                 conn.setRequestProperty("Accept", "application/vnd.android.package-archive,*/*");
                 conn.setRequestProperty("Cache-Control", "no-cache");
                 int code = conn.getResponseCode();
@@ -1190,14 +1230,17 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         String msg = "版本：" + version + "（简体中文版）\n\n"
                 + "节点数据：每 5 分钟自动从原仓库 proxifly/free-proxy-list 拉取最新节点并中文化显示；"
                 + "切回应用时若距上次同步超过 5 分钟会立即同步。\n"
+                + "真实测速：点击单条「检测」或「测活」，会完整走一遍代理协议（HTTP 绝对 URI / HTTPS 代理 TLS / "
+                + "SOCKS4 / SOCKS5）并通过代理请求 204 检测地址，校验 HTTP 200/204 后才算可用，"
+                + "延迟为真实代理链路耗时。\n"
+                + "全局代理：点击节点右侧「启用代理」并经系统 VPN 授权后，由 mihomo 1.19.35（Clash Meta 内核）"
+                + "接管全局流量；状态栏常驻「已锁定」通知，可在应用内或通知中停止/切换节点。\n"
                 + "软件更新：自动检查本仓库 ETQWFD/free-proxy-list-zh 的 version.json，"
-                + "发现新版本后自动下载 APK 并调起系统安装替换。\n"
-                + "可用筛选：点击「测活」批量检测当前列表的 TCP 端口连通性，"
-                + "再点「仅可用」筛选可连接节点（仅代表端口可连接，不保证代理协议可用）。\n\n"
+                + "发现新版本后自动下载 APK 并调起系统安装替换。\n\n"
                 + "当前数据：" + sourceLabel() + " · " + formatTime(dataTimestamp) + "\n"
                 + "项目仓库：" + REPO_URL + "\n\n"
-                + "数据来源：Proxifly Free Proxy List（github.com/proxifly/free-proxy-list），"
-                + "遵循 GNU GPL-3.0 许可证；原生 Java 编写，支持 Android 6.0 及以上。\n"
+                + "内核与数据来源：mihomo（GPL-3.0）、Proxifly Free Proxy List"
+                + "（github.com/proxifly/free-proxy-list，GNU GPL-3.0）；原生 Java + Go 编写，支持 Android 6.0 及以上。\n"
                 + "免责声明：免费代理来自公开网络，其可用性、速度与隐私安全无法保证；"
                 + "请勿用于登录账号、支付等敏感操作，并遵守所在地法律法规。";
         new MaterialAlertDialogBuilder(this)
@@ -1212,6 +1255,196 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
                 })
                 .setPositiveButton("检查更新", (d, w) -> checkAppUpdate(false, true))
                 .show();
+    }
+
+    // ---------- 全局代理（Clash 内核 + VpnService） ----------
+
+    private void registerVpnReceiver() {
+        if (vpnReceiverRegistered) return;
+        ContextCompat.registerReceiver(this, vpnStateReceiver,
+                new IntentFilter(ProxyVpnService.ACTION_STATE), ContextCompat.RECEIVER_NOT_EXPORTED);
+        vpnReceiverRegistered = true;
+    }
+
+    /** 根据服务运行状态刷新顶部「已锁定」状态条与节点按钮。 */
+    private void refreshVpnState() {
+        boolean running = ProxyVpnService.isRunning();
+        if (!running) {
+            ProxyVpnService.clearStaleStateIfNotRunning(this);
+        }
+        String active = running ? ProxyVpnService.activeProxyKey(this) : null;
+        activeVpnProxyKey = active;
+        if (tvVpnStatus != null) {
+            if (active != null) {
+                String label = ProxyVpnService.activeProxyLabel(this);
+                tvVpnStatus.setText("已锁定 · 全局代理运行中"
+                        + (label.isEmpty() ? "" : " · " + label) + "（点击停止）");
+                tvVpnStatus.setVisibility(View.VISIBLE);
+            } else {
+                tvVpnStatus.setVisibility(View.GONE);
+            }
+        }
+        if (adapter != null) {
+            adapter.setProxyStates(active, active == null ? pendingVpnProxyKey : null);
+        }
+    }
+
+    private void consumeVpnErrorIfAny() {
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String err = sp.getString(ProxyVpnService.KEY_VPN_ERROR, null);
+        if (err != null && !err.isEmpty()) {
+            sp.edit().remove(ProxyVpnService.KEY_VPN_ERROR).apply();
+            toast("代理启动失败：" + err);
+        }
+    }
+
+    @Override
+    public void onEnableProxy(Proxy p) {
+        if (ProxyVpnService.isRunning() && p.proxy.equals(ProxyVpnService.activeProxyKey(this))) {
+            confirmStopProxy();
+            return;
+        }
+        pendingProxyForVpn = p;
+        pendingVpnProxyKey = p.proxy;
+        if (adapter != null) {
+            adapter.setProxyStates(ProxyVpnService.isRunning()
+                    ? ProxyVpnService.activeProxyKey(this) : null, pendingVpnProxyKey);
+        }
+        if (Build.VERSION.SDK_INT >= 33
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+                && !getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(KEY_NOTIFICATION_ASKED, false)) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putBoolean(KEY_NOTIFICATION_ASKED, true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQUEST_NOTIFICATION_PERMISSION);
+            return;
+        }
+        requestVpnPermissionAndStart(p);
+    }
+
+    private void requestVpnPermissionAndStart(Proxy p) {
+        Intent prepare;
+        try {
+            prepare = VpnService.prepare(this);
+        } catch (Exception e) {
+            pendingProxyForVpn = null;
+            pendingVpnProxyKey = null;
+            refreshVpnState();
+            toast("无法请求系统 VPN 权限：" + e.getMessage());
+            return;
+        }
+        if (prepare != null) {
+            try {
+                startActivityForResult(prepare, REQUEST_VPN_PERMISSION);
+            } catch (Exception e) {
+                pendingProxyForVpn = null;
+                pendingVpnProxyKey = null;
+                refreshVpnState();
+                toast("无法打开系统 VPN 授权页面：" + e.getMessage());
+            }
+            return;
+        }
+        startVpnServiceForProxy(p);
+    }
+
+    private void startVpnServiceForProxy(Proxy p) {
+        pendingProxyForVpn = p;
+        pendingVpnProxyKey = p.proxy;
+        if (adapter != null) {
+            adapter.setProxyStates(ProxyVpnService.isRunning()
+                    ? ProxyVpnService.activeProxyKey(this) : null, pendingVpnProxyKey);
+        }
+        String label = p.protocol.toUpperCase(Locale.ROOT) + " " + p.ip + ":" + p.port
+                + " · " + p.countryName + " · " + p.city;
+        Intent i = new Intent(this, ProxyVpnService.class)
+                .setAction(ProxyVpnService.ACTION_START)
+                .putExtra(ProxyVpnService.EXTRA_PROXY, p.proxy)
+                .putExtra(ProxyVpnService.EXTRA_PROTOCOL, p.protocol)
+                .putExtra(ProxyVpnService.EXTRA_IP, p.ip)
+                .putExtra(ProxyVpnService.EXTRA_PORT, p.port)
+                .putExtra(ProxyVpnService.EXTRA_LABEL, label);
+        try {
+            ContextCompat.startForegroundService(this, i);
+            boolean noNotification = Build.VERSION.SDK_INT >= 33
+                    && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED;
+            toast(noNotification
+                    ? "正在启用节点…（未开启通知权限，状态栏不会显示「已锁定」）"
+                    : "正在启动 Clash 内核并启用该节点…");
+            final String requestedKey = p.proxy;
+            mainHandler.postDelayed(() -> {
+                if (requestedKey.equals(pendingVpnProxyKey) && !ProxyVpnService.isRunning()) {
+                    pendingVpnProxyKey = null;
+                    pendingProxyForVpn = null;
+                    refreshVpnState();
+                    toast("代理启动超时，请重试或查看系统通知");
+                }
+            }, 15_000L);
+        } catch (Exception e) {
+            pendingProxyForVpn = null;
+            pendingVpnProxyKey = null;
+            refreshVpnState();
+            toast("无法启动代理服务：" + e.getMessage());
+        }
+    }
+
+    private void confirmStopProxy() {
+        String label = ProxyVpnService.activeProxyLabel(this);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("停止全局代理")
+                .setMessage("当前已锁定节点：" + (label.isEmpty() ? "未知" : label)
+                        + "\n\n停止后系统 VPN 将断开，所有应用恢复直连网络。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton(R.string.stop_proxy, (d, w) -> stopVpnService())
+                .show();
+    }
+
+    private void stopVpnService() {
+        pendingProxyForVpn = null;
+        pendingVpnProxyKey = null;
+        try {
+            Intent i = new Intent(this, ProxyVpnService.class)
+                    .setAction(ProxyVpnService.ACTION_STOP);
+            startService(i);
+            toast("正在停止代理…");
+        } catch (Exception e) {
+            toast("停止代理失败：" + e.getMessage());
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_VPN_PERMISSION) return;
+        Proxy target = pendingProxyForVpn;
+        if (resultCode == RESULT_OK && target != null) {
+            startVpnServiceForProxy(target);
+        } else {
+            pendingProxyForVpn = null;
+            pendingVpnProxyKey = null;
+            refreshVpnState();
+            toast("未授予 VPN 权限，无法启用该节点代理");
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_NOTIFICATION_PERMISSION) return;
+        boolean granted = grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (!granted) {
+            toast("未开启通知权限：代理仍可使用，但状态栏不会显示「已锁定」");
+        }
+        Proxy target = pendingProxyForVpn;
+        if (target != null) {
+            requestVpnPermissionAndStart(target);
+        } else {
+            pendingVpnProxyKey = null;
+            refreshVpnState();
+        }
     }
 
     // ---------- ProxyAdapter.Listener ----------
@@ -1248,18 +1481,9 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         testResults.put(p.proxy, "检测中…");
         adapter.notifyDataSetChanged();
         final String key = p.proxy;
-        final String host = p.ip;
-        final int port = p.port;
         netExecutor.execute(() -> {
-            long start = System.nanoTime();
-            boolean ok = false;
-            try (Socket socket = new Socket()) {
-                socket.connect(new InetSocketAddress(host, port), SINGLE_TIMEOUT_MS);
-                ok = true;
-            } catch (Exception ignored) {
-            }
-            long ms = Math.max(0L, (System.nanoTime() - start) / 1_000_000L);
-            testResults.put(key, ok ? "延迟 " + ms + " ms" : "连接失败");
+            ProxyChecker.Result result = ProxyChecker.check(p, SINGLE_TIMEOUT_MS);
+            testResults.put(key, result.message);
             testingNow.remove(key);
             mainHandler.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
@@ -1284,6 +1508,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             pendingInstallApk = null;
             launchApkInstaller(apk);
         }
+        refreshVpnState();
+        consumeVpnErrorIfAny();
         if (dataReady) {
             schedulePeriodicSync();
             maybeAutoSync();
@@ -1301,6 +1527,13 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (vpnReceiverRegistered) {
+            try {
+                unregisterReceiver(vpnStateReceiver);
+            } catch (Exception ignored) {
+            }
+            vpnReceiverRegistered = false;
+        }
         dismissDownloadDialog();
         mainHandler.removeCallbacksAndMessages(null);
         ioExecutor.shutdownNow();

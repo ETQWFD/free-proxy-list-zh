@@ -24,14 +24,15 @@
 
 > 最新一次更新中，Proxifly 从 **146** 个国家和地区找到了 **13002** 个可用代理（数据时间：2026-12-16 11:52，北京时间；原始时间戳：2026-12-16T03:52:22.216Z）。
 
-> **项目说明**：本项目是 [proxifly/free-proxy-list](https://github.com/proxifly/free-proxy-list) 的非官方简体中文版，原项目采用 GPL-3.0 许可证。本仓库完成了三项工作：
+> **项目说明**：本项目是 [proxifly/free-proxy-list](https://github.com/proxifly/free-proxy-list) 的非官方简体中文版，原项目采用 GPL-3.0 许可证。本仓库完成了四项工作：
 > 1. 将 README、贡献指南、许可证参考译文与代理数据的中文可读字段本地化（匿名度、Unknown、常用城市名；无通用中文译名的偏远小镇保留原文）；
 > 2. 新增原生安卓客户端源码（`android/`），中文界面、内置离线数据；
-> 3. 提供可直接安装的 APK（`dist/free-proxy-list-zh-v1.1.0.apk`，并同步发布在 Releases）。
+> 3. 集成 mihomo（Clash Meta）1.19.35 内核与 Android `VpnService`，可在节点卡片右侧一键启用真实全局代理；
+> 4. 提供可直接安装的 APK（`dist/free-proxy-list-zh-v1.2.0.apk`，并同步发布在 Releases）。
 
 ## 📱 安卓客户端（新增）
 
-原仓库只是数据仓库，并没有安卓客户端。本仓库在 `android/` 中新增了**完全原生编写的中文安卓 APP**，无需任何第三方运行时，纯 Java 实现，无原生库，**32 位 / 64 位设备通用**（支持 Android 6.0 及以上，已适配 Android 10 与 Android 15）。
+原仓库只是数据仓库，并没有安卓客户端。本仓库在 `android/` 中新增了**完全原生编写的中文安卓 APP**（Java + Go 原生内核），**32 位 / 64 位设备通用**（支持 Android 6.0 及以上，已适配 Android 10 与 Android 15）。
 
 **主要功能：**
 
@@ -39,8 +40,14 @@
 - 🔎 **中文界面**：协议、匿名度、国家/地区、城市全部中文化展示
 - 🗂️ **多维筛选**：点击顶部协议卡片按 HTTP / HTTPS / SOCKS4 / SOCKS5 筛选；支持匿名度（透明 / 匿名 / 高匿）、仅 HTTPS、仅收藏、国家/地区选择器与关键词搜索
 - ⭐ **收藏与复制**：一键收藏常用代理，点击复制完整代理地址（如 `socks5://1.2.3.4:1080`）
-- ⚡ **单条检测**：对单条代理发起 TCP 连接测试并显示延迟
-- ✅ **批量测活 + 仅可用筛选**：点击「测活」批量检测当前筛选列表的 TCP 端口连通性（带进度，可随时停止），测完后点「仅可用」只看可连接节点；检测结果仅代表 TCP 端口可连接，不保证代理协议实际可用
+- ⚡ **真实代理链路测速**：单条「检测」与批量「测活」都会完整走一遍代理协议（HTTP 绝对 URI / HTTPS 代理 TLS / SOCKS4 / SOCKS5），通过代理解析并请求 `cp.cloudflare.com/generate_204`（备用 `connectivitycheck.gstatic.com/generate_204`），只有拿到 HTTP 200/204 才判定可用；显示的延迟包含建连、协议握手与首包响应，不再拿 TCP 端口握手时间冒充实测延迟，失败会显示真实原因（超时 / 需要认证 / 握手被拒绝等）
+- ✅ **批量测活 + 仅可用筛选**：批量检测当前筛选列表（可随时停止，最多 48 并发），测完后点「仅可用」只看真正可用的节点；批量检测期间自动暂停 5 分钟节点同步，避免检测被中断
+- 🌐 **Clash 内核全局代理（VpnService）**：
+  - 集成 mihomo 1.19.35（Clash Meta）原生内核（arm64-v8a + armeabi-v7a）与 Android `VpnService`，建立系统级 TUN 全局代理
+  - 节点卡片右侧新增「**启用代理**」按钮：点击后按系统提示授予 VPN 权限（Android 13+ 会一并申请通知权限），随即启用该节点代理
+  - 本地 SOCKS5 中继把 Clash 流量转为当前节点真实的 HTTP / HTTPS / SOCKS4 / SOCKS5 协议，四种节点都能真正走通
+  - 启用成功后状态栏常驻通知标题「**已锁定**」，应用顶部同时显示绿色「已锁定 · 全局代理运行中」状态条；可在节点卡片、状态条或通知操作中停止代理，点击其他节点的「启用代理」即可切换节点
+  - fake-ip DNS + 强制 IPv4，仅本应用流量绕过 VPN 防止回环；停止或系统撤销 VPN 时自动回收内核与 TUN 资源
 - 📤 **导出与分享**：把当前筛选结果一键复制或导出为 `.txt` 文件分享
 - 🔄 **节点自动同步（原仓库）**：应用每 5 分钟自动从上游原仓库 `proxifly/free-proxy-list` 拉取最新 `proxies/all/data.json`，按内置映射表实时中文化显示并缓存；切回应用时若距上次同步超过 5 分钟会立即同步，也可点右上角「同步节点」手动刷新，网络失败时继续使用本地缓存
 - ⬆️ **软件自更新（本仓库）**：启动后自动检查（也可在「关于 → 检查更新」手动触发）本仓库根目录的 `version.json`（备用 GitHub Release API），发现新版本会提示并自动下载 APK，校验 SHA-256 后调起系统安装覆盖旧版
@@ -48,18 +55,22 @@
 **下载方式：**
 
 - 最新版：[Releases 页面](https://github.com/ETQWFD/free-proxy-list-zh/releases/latest)
-- 仓库内文件：[`dist/free-proxy-list-zh-v1.1.0.apk`](dist/free-proxy-list-zh-v1.1.0.apk)
-- 直链下载：<https://github.com/ETQWFD/free-proxy-list-zh/raw/main/dist/free-proxy-list-zh-v1.1.0.apk>
+- 仓库内文件：[`dist/free-proxy-list-zh-v1.2.0.apk`](dist/free-proxy-list-zh-v1.2.0.apk)
+- 直链下载：<https://github.com/ETQWFD/free-proxy-list-zh/raw/main/dist/free-proxy-list-zh-v1.2.0.apk>
 
 **从源码构建：**
 
 ```shell
+# 1) 如需重新生成 Clash 原生内核（仓库已内置编译好的 jniLibs）
+cd android && bash native/build-core.sh /path/to/mihomo-src
+
+# 2) 构建签名 APK（需要 Android SDK 35 与 JDK 17）
 cd android
 ANDROID_HOME=/path/to/android-sdk ./gradlew assembleRelease
 # 产物：android/app/build/outputs/apk/release/app-release.apk
 ```
 
-> 安卓端源码位于 [`android/`](android/)，应用 ID 为 `com.etc.freeproxylist`，数据来源标注为 Proxifly（GPL-3.0）。
+> 安卓端源码位于 [`android/`](android/)，应用 ID 为 `com.etc.freeproxylist`；内核与数据来源标注为 mihomo / Proxifly（GPL-3.0）。原生内核源码与 JNI 桥接位于 [`android/native/`](android/native/)。
 
 ## 🦄 功能特点
 

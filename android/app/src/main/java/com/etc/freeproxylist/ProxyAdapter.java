@@ -27,6 +27,9 @@ public class ProxyAdapter extends RecyclerView.Adapter<ProxyAdapter.VH> {
         void onToggleFavorite(Proxy p, int position);
 
         void onTest(Proxy p);
+
+        /** 点击节点右侧「启用代理」，请求 VPN 授权并启用该节点。 */
+        void onEnableProxy(Proxy p);
     }
 
     private final List<Proxy> items;
@@ -35,6 +38,9 @@ public class ProxyAdapter extends RecyclerView.Adapter<ProxyAdapter.VH> {
     private final Listener listener;
     private final float density;
 
+    private String activeProxyKey;
+    private String pendingProxyKey;
+
     public ProxyAdapter(Context context, List<Proxy> items, Set<String> favorites,
                         Map<String, String> testResults, Listener listener) {
         this.items = items;
@@ -42,6 +48,13 @@ public class ProxyAdapter extends RecyclerView.Adapter<ProxyAdapter.VH> {
         this.testResults = testResults;
         this.listener = listener;
         this.density = context.getResources().getDisplayMetrics().density;
+    }
+
+    /** 更新当前已启用 / 正在启动的节点，刷新按钮状态。 */
+    public void setProxyStates(String activeKey, String pendingKey) {
+        this.activeProxyKey = activeKey;
+        this.pendingProxyKey = pendingKey;
+        notifyDataSetChanged();
     }
 
     @NonNull
@@ -79,11 +92,31 @@ public class ProxyAdapter extends RecyclerView.Adapter<ProxyAdapter.VH> {
         h.tvTestResult.setText(result);
         if (result.startsWith("延迟")) {
             h.tvTestResult.setTextColor(ContextCompat.getColor(ctx, R.color.success));
-        } else if (result.startsWith("连接失败")) {
+        } else if (result.startsWith("不可用") || result.startsWith("连接失败")) {
             h.tvTestResult.setTextColor(ContextCompat.getColor(ctx, R.color.danger));
         } else {
             h.tvTestResult.setTextColor(ContextCompat.getColor(ctx, R.color.text_muted));
         }
+
+        boolean active = p.proxy.equals(activeProxyKey);
+        boolean pending = p.proxy.equals(pendingProxyKey);
+        int enableColor;
+        if (active) {
+            h.btnEnable.setText(R.string.proxy_enabled);
+            enableColor = ContextCompat.getColor(ctx, R.color.success);
+        } else if (pending) {
+            h.btnEnable.setText(R.string.proxy_connecting);
+            enableColor = ContextCompat.getColor(ctx, R.color.warning);
+        } else {
+            h.btnEnable.setText(R.string.enable_proxy);
+            enableColor = ContextCompat.getColor(ctx, R.color.primary);
+        }
+        GradientDrawable enableBg = new GradientDrawable();
+        enableBg.setShape(GradientDrawable.RECTANGLE);
+        enableBg.setCornerRadius(9f * density);
+        enableBg.setColor(enableColor);
+        h.btnEnable.setBackground(enableBg);
+        h.btnEnable.setAlpha(pending ? 0.75f : 1f);
 
         h.btnCopy.setOnClickListener(v -> listener.onCopy(p));
         h.btnFav.setOnClickListener(v -> {
@@ -91,6 +124,10 @@ public class ProxyAdapter extends RecyclerView.Adapter<ProxyAdapter.VH> {
             listener.onToggleFavorite(p, pos == RecyclerView.NO_POSITION ? position : pos);
         });
         h.btnTest.setOnClickListener(v -> listener.onTest(p));
+        h.btnEnable.setOnClickListener(v -> {
+            if (pending) return;
+            listener.onEnableProxy(p);
+        });
         h.card.setOnClickListener(v -> listener.onCopy(p));
     }
 
@@ -125,6 +162,7 @@ public class ProxyAdapter extends RecyclerView.Adapter<ProxyAdapter.VH> {
         final TextView btnTest;
         final TextView tvTestResult;
         final TextView tvScore;
+        final TextView btnEnable;
 
         VH(@NonNull View itemView) {
             super(itemView);
@@ -138,6 +176,7 @@ public class ProxyAdapter extends RecyclerView.Adapter<ProxyAdapter.VH> {
             btnTest = itemView.findViewById(R.id.btnTest);
             tvTestResult = itemView.findViewById(R.id.tvTestResult);
             tvScore = itemView.findViewById(R.id.tvScore);
+            btnEnable = itemView.findViewById(R.id.btnEnable);
         }
     }
 }

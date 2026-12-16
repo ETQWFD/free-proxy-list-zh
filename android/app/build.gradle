@@ -10,8 +10,8 @@ android {
         applicationId "com.etc.freeproxylist"
         minSdk 23
         targetSdk 35
-        versionCode 10100
-        versionName "1.1.0"
+        versionCode 10200
+        versionName "1.2.0"
         resConfigs "zh", "zh-rCN"
     }
 
@@ -53,6 +53,10 @@ android {
     }
 
     packaging {
+        // 原生内核库压缩进 APK，安装时解压，体积从约 100MB 降到约 35MB
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += ['META-INF/DEPENDENCIES', 'META-INF/LICENSE*', 'META-INF/NOTICE*']
         }
