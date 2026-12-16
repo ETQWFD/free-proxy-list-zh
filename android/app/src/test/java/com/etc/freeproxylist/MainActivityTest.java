@@ -225,6 +225,79 @@ public class MainActivityTest {
         controller.destroy();
     }
 
+    @Test
+    public void qualityFastScanStopsEarlyAndPrunesDead() throws Exception {
+        ActivityController<MainActivity> controller =
+                Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity activity = controller.get();
+        TextView tvResult = activity.findViewById(R.id.tvResult);
+        waitForText(tvResult, "13,002", 30000);
+        shadowOf(Looper.getMainLooper()).idle();
+
+        final java.util.concurrent.atomic.AtomicInteger calls =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger successes =
+                new java.util.concurrent.atomic.AtomicInteger();
+        activity.batchChecker = (p, timeoutMs) -> {
+            int n = calls.incrementAndGet();
+            if (n % 3 == 0) return ProxyChecker.Result.failure("超时");
+            int s = successes.incrementAndGet();
+            if (s <= 25) return ProxyChecker.Result.success(100 + s);
+            return ProxyChecker.Result.failure("超时");
+        };
+
+        activity.findViewById(R.id.chipQuality).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        ((androidx.appcompat.app.AlertDialog) ShadowDialog.getLatestDialog())
+                .getListView().performItemClick(null, 0, 0);
+        shadowOf(Looper.getMainLooper()).idle();
+        Dialog prompt = ShadowDialog.getLatestDialog();
+        assertNotNull(prompt);
+        ((androidx.appcompat.app.AlertDialog) prompt)
+                .getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+
+        waitForText(tvResult, "优质 Top 25：", 15000);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(25, activity.filtered.size());
+        assertEquals("优质 Top 25：共 25 条", tvResult.getText().toString());
+        assertTrue("找到足够可用节点后应提前停止，实际检测 " + calls.get() + " 个",
+                calls.get() < 200);
+        assertTrue(activity.removedDead.size() > 0);
+        assertEquals(13002 - activity.removedDead.size(), activity.activeTotal());
+        for (String msg : activity.testResults.values()) {
+            assertTrue("快速模式提前停止后不应残留「检测中…」", !"检测中…".equals(msg));
+        }
+        controller.destroy();
+    }
+
+    @Test
+    public void deadNodesArePrunedAndCanBeRestored() throws Exception {
+        ActivityController<MainActivity> controller =
+                Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity activity = controller.get();
+        TextView tvResult = activity.findViewById(R.id.tvResult);
+        waitForText(tvResult, "13,002", 30000);
+        shadowOf(Looper.getMainLooper()).idle();
+
+        Proxy dead = activity.allProxies.get(0);
+        activity.testResults.put(dead.proxy, "不可用：超时");
+        assertEquals(1, activity.pruneTestedDead());
+
+        activity.findViewById(R.id.btnReset).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(13001, activity.activeTotal());
+        assertEquals(13001, activity.filtered.size());
+        assertEquals("共 13,001 条", tvResult.getText().toString());
+
+        activity.restoreRemovedNodes();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(13002, activity.activeTotal());
+        assertEquals(13002, activity.filtered.size());
+        assertTrue(!activity.testResults.containsKey(dead.proxy));
+        controller.destroy();
+    }
+
     private static EditText findEditText(Dialog dialog) {
         if (dialog == null) return null;
         android.view.View root = dialog.getWindow() == null ? null : dialog.getWindow().getDecorView();

@@ -65,7 +65,7 @@ public final class SubscriptionBuilder {
     public static String buildClashYaml(List<Proxy> nodes) {
         List<Proxy> compat = clashCompatible(nodes);
         StringBuilder sb = new StringBuilder(4096);
-        sb.append("# Free Proxy List ZH v1.3.0 - Clash Meta / Mihomo Subscription\n");
+        sb.append("# Free Proxy List ZH v1.4.0 - Clash Meta / Mihomo Subscription\n");
         sb.append("# proxies: ").append(compat.size()).append("\n");
         sb.append("mixed-port: 7890\n");
         sb.append("allow-lan: false\n");

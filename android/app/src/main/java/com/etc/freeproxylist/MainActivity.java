@@ -85,6 +85,7 @@ import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -136,7 +137,17 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     final List<Proxy> filtered = new ArrayList<>();
     final Set<String> favorites = new HashSet<>();
     final Map<String, String> testResults = new ConcurrentHashMap<>();
+    final Map<String, Long> testedAt = new ConcurrentHashMap<>();
+    /** 已通过真实测速确认失效并从列表移除的节点；同一批上游数据同步时不复活，上游时间戳更新后清空。 */
+    final Set<String> removedDead = new HashSet<>();
     private final Set<String> testingNow = Collections.synchronizedSet(new HashSet<>());
+
+    /** 批量测速执行器（默认走真实 ProxyChecker，测试可替换为本地模拟结果）。 */
+    interface ProxyCheckRunner {
+        ProxyChecker.Result check(Proxy p, int timeoutMs);
+    }
+
+    ProxyCheckRunner batchChecker = ProxyChecker::check;
 
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService netExecutor = Executors.newFixedThreadPool(4);
@@ -201,6 +212,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     private int batchTotal;
     private int batchTested;
     private int batchAlive;
+    private boolean batchEarlyStopped;
+    private int batchRemoved;
 
     // 软件更新状态
     private boolean checkingUpdate;
@@ -455,12 +468,15 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
 
     private void loadLocalData() {
         showLoading(true);
+        final Context app = getApplicationContext();
         ioExecutor.execute(() -> {
             try {
-                ProxyStore.LoadResult result = ProxyStore.loadLocal(getApplicationContext());
+                ProxyStore.LoadResult result = ProxyStore.loadLocal(app);
+                ProxyHealthStore.Snapshot snapshot = ProxyHealthStore.load(
+                        app.getFilesDir(), result.timestamp, System.currentTimeMillis());
                 mainHandler.post(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    onDataLoaded(result, false);
+                    onDataLoaded(result, false, snapshot);
                 });
             } catch (Throwable t) {
                 mainHandler.post(() -> {
@@ -474,14 +490,38 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     }
 
     private void onDataLoaded(ProxyStore.LoadResult result, boolean keepHealth) {
+        onDataLoaded(result, keepHealth, null);
+    }
+
+    private void onDataLoaded(ProxyStore.LoadResult result, boolean keepHealth,
+                              ProxyHealthStore.Snapshot diskSnapshot) {
         boolean firstLoad = !dataReady;
-        if (!keepHealth) {
+        boolean sameStamp = keepHealth && !dataTimestamp.isEmpty()
+                && dataTimestamp.equals(result.timestamp);
+        if (!sameStamp) {
+            // 启动加载或上游数据时间戳变化：重置旧测速结果与淘汰名单，只采用与当前数据时间戳匹配的本机记录
             resetHealthState();
+            if (diskSnapshot != null) {
+                Set<String> keys = new HashSet<>();
+                for (Proxy p : result.list) keys.add(p.proxy);
+                for (Map.Entry<String, String> e : diskSnapshot.results.entrySet()) {
+                    if (keys.contains(e.getKey())) testResults.put(e.getKey(), e.getValue());
+                }
+                for (Map.Entry<String, Long> e : diskSnapshot.testedAt.entrySet()) {
+                    if (keys.contains(e.getKey())) testedAt.put(e.getKey(), e.getValue());
+                }
+                for (String key : diskSnapshot.removed) {
+                    if (keys.contains(key)) removedDead.add(key);
+                }
+            }
         } else {
+            // 每 5 分钟同步到同一批上游数据：保留最近真实测速结果与已淘汰名单，避免失效节点复活
             cancelBulkTest(false);
             Set<String> keys = new HashSet<>();
             for (Proxy p : result.list) keys.add(p.proxy);
             testResults.keySet().retainAll(keys);
+            testedAt.keySet().retainAll(keys);
+            removedDead.retainAll(keys);
             testingNow.retainAll(keys);
         }
         allProxies.clear();
@@ -563,7 +603,11 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
                         finishUpdating();
                         onDataLoaded(result, true);
                         if (resumed) schedulePeriodicSync();
-                        if (!silent) toast("已从原仓库同步 " + formatCount(list.size()) + " 条节点");
+                        if (!silent) {
+                            String deadNote = removedDead.isEmpty() ? ""
+                                    : "，已保持移除 " + formatCount(removedDead.size()) + " 个失效节点";
+                            toast("已从原仓库同步 " + formatCount(list.size()) + " 条节点" + deadNote);
+                        }
                     });
                     return;
                 } catch (Exception e) {
@@ -594,7 +638,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             conn.setConnectTimeout(8000);
             conn.setReadTimeout(20000);
             conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.3 (Android)");
+            conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.4 (Android)");
             conn.setRequestProperty("Accept", "application/json,text/plain,*/*");
             conn.setRequestProperty("Cache-Control", "no-cache");
             int code = conn.getResponseCode();
@@ -620,7 +664,10 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     private void updateStats() {
         Map<String, Integer> protocolCounts = new HashMap<>();
         Set<String> countries = new HashSet<>();
+        int active = 0;
         for (Proxy p : allProxies) {
+            if (removedDead.contains(p.proxy)) continue;
+            active++;
             protocolCounts.merge(p.protocol, 1, Integer::sum);
             countries.add(p.countryCode);
         }
@@ -630,8 +677,10 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         tvCountSocks5.setText(formatCount(protocolCounts.getOrDefault("socks5", 0)));
 
         String time = formatTime(dataTimestamp);
+        String deadNote = removedDead.isEmpty() ? ""
+                : " · 已清理 " + formatCount(removedDead.size()) + " 个失效节点";
         tvSubtitle.setText(sourceLabel() + " · 更新于 " + time + " · 共 "
-                + formatCount(allProxies.size()) + " 条 · " + countries.size() + " 个地区");
+                + formatCount(active) + " 条 · " + countries.size() + " 个地区" + deadNote);
     }
 
     private String sourceLabel() {
@@ -662,6 +711,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         String q = etSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
         List<Proxy> base = new ArrayList<>();
         for (Proxy p : allProxies) {
+            if (removedDead.contains(p.proxy)) continue;
             if (!matchesBaseFilters(p, q)) continue;
             if (aliveOnly && !isAlive(p)) continue;
             base.add(p);
@@ -696,12 +746,17 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         if (empty) {
             emptyView.setAlpha(1f);
         }
-        if (qualityLimit > 0) {
+        if (pendingQualityLimit > 0 && batchRunning) {
+            tvResult.setText("正在寻找可用优质节点：已找到 " + formatCount(filtered.size())
+                    + " / Top " + pendingQualityLimit + " · 已测 " + formatCount(batchTested)
+                    + "/" + formatCount(batchTotal));
+        } else if (qualityLimit > 0) {
             tvResult.setText("优质 Top " + qualityLimit + "：共 " + formatCount(filtered.size()) + " 条"
                     + (filtered.size() < qualityLimit ? "（可用不足）" : ""));
         } else {
+            int total = activeTotal();
             tvResult.setText("共 " + formatCount(filtered.size()) + " 条"
-                    + (filtered.size() == allProxies.size() ? "" : " / " + formatCount(allProxies.size())));
+                    + (filtered.size() == total ? "" : " / " + formatCount(total)));
         }
         refreshChipStates();
     }
@@ -729,6 +784,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         String q = etSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
         List<Proxy> list = new ArrayList<>();
         for (Proxy p : allProxies) {
+            if (removedDead.contains(p.proxy)) continue;
             if (matchesBaseFilters(p, q)) list.add(p);
         }
         return list;
@@ -776,9 +832,69 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     private int aliveCount() {
         int n = 0;
         for (Proxy p : allProxies) {
+            if (removedDead.contains(p.proxy)) continue;
             if (isAlive(p)) n++;
         }
         return n;
+    }
+
+    /** 当前列表有效节点总数（不含已清理的失效节点）。 */
+    int activeTotal() {
+        int n = 0;
+        for (Proxy p : allProxies) {
+            if (!removedDead.contains(p.proxy)) n++;
+        }
+        return n;
+    }
+
+    /** 把真实测速判定为「不可用：…」的节点从当前列表淘汰，返回本次新增移除数量。 */
+    int pruneTestedDead() {
+        int newly = 0;
+        for (Map.Entry<String, String> e : testResults.entrySet()) {
+            if (ProxyHealthStore.isDeadMessage(e.getValue())) {
+                if (removedDead.add(e.getKey())) newly++;
+            }
+        }
+        if (newly > 0) updateStats();
+        return newly;
+    }
+
+    /** 持久化测速结果、测速时间与失效节点名单（文件写入在 ioExecutor 完成，不阻塞主线程）。 */
+    private void persistHealthCache() {
+        final Map<String, String> results = new HashMap<>(testResults);
+        final Map<String, Long> times = new HashMap<>(testedAt);
+        final Set<String> dead = new HashSet<>(removedDead);
+        final String stamp = dataTimestamp;
+        final Context app = getApplicationContext();
+        ioExecutor.execute(() -> {
+            try {
+                ProxyHealthStore.save(app.getFilesDir(), stamp, results, times, dead,
+                        System.currentTimeMillis());
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    /** 恢复被淘汰的失效节点（清掉失败记录，重新显示）。 */
+    void restoreRemovedNodes() {
+        if (removedDead.isEmpty()) {
+            toast("当前没有被移除的失效节点");
+            return;
+        }
+        int n = removedDead.size();
+        removedDead.clear();
+        Iterator<Map.Entry<String, String>> it = testResults.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, String> e = it.next();
+            if (ProxyHealthStore.isDeadMessage(e.getValue())) {
+                testedAt.remove(e.getKey());
+                it.remove();
+            }
+        }
+        updateStats();
+        if (dataReady) applyFilters();
+        persistHealthCache();
+        toast("已恢复 " + formatCount(n) + " 个被移除的节点");
     }
 
     private void onBulkTestClick() {
@@ -810,38 +926,75 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     }
 
     private void startBulkTest(List<Proxy> targets) {
-        if (batchRunning) return;
+        startBulkTest(targets, 0);
+    }
+
+    /**
+     * 真实 HTTPS 批量测速。使用固定数量工作线程循环领取任务，便于随时停止；
+     * earlyStopAt > 0 时（优质节点快速寻找）一旦找到足够可用节点就停止领取剩余节点，
+     * 不必等待整份列表测完，未测节点保持原样。
+     */
+    private void startBulkTest(List<Proxy> targets, final int earlyStopAt) {
+        if (batchRunning || targets.isEmpty()) return;
         batchRunning = true;
         batchActive = true;
         final int gen = ++batchGeneration;
         batchTotal = targets.size();
         batchTested = 0;
         batchAlive = 0;
+        batchEarlyStopped = false;
+        batchRemoved = 0;
         chipTestAll.setSelected(true);
         chipTestAll.setText("停止 0/" + formatCount(batchTotal));
+        final AtomicInteger next = new AtomicInteger(0);
         final AtomicInteger tested = new AtomicInteger(0);
         final AtomicInteger alive = new AtomicInteger(0);
+        final AtomicInteger workersLeft = new AtomicInteger(0);
         final AtomicLong lastUi = new AtomicLong(0);
-        for (Proxy p : targets) testResults.put(p.proxy, "检测中…");
-        adapter.notifyDataSetChanged();
-        for (final Proxy p : targets) {
+        final AtomicBoolean stopNew = new AtomicBoolean(false);
+        final int workerCount = Math.min(HEALTH_THREADS, Math.max(1, targets.size()));
+        final ProxyCheckRunner checker = batchChecker;
+        workersLeft.set(workerCount);
+        for (int w = 0; w < workerCount; w++) {
             healthExecutor.execute(() -> {
-                if (gen != batchGeneration || !batchActive) return;
-                ProxyChecker.Result checkResult = ProxyChecker.check(p, BATCH_TIMEOUT_MS);
-                boolean ok = checkResult.ok;
-                if (gen != batchGeneration) return;
-                testResults.put(p.proxy, checkResult.message);
-                final int doneN = tested.incrementAndGet();
-                final int aliveN = ok ? alive.incrementAndGet() : alive.get();
-                final boolean isFinal = doneN >= batchTotal;
-                boolean post = isFinal;
-                if (!isFinal) {
-                    long now = System.currentTimeMillis();
-                    long prev = lastUi.get();
-                    if (now - prev >= 250 && lastUi.compareAndSet(prev, now)) post = true;
-                }
-                if (post) {
-                    mainHandler.post(() -> updateBatchProgress(gen, doneN, aliveN, isFinal));
+                try {
+                    while (true) {
+                        if (gen != batchGeneration || !batchActive || stopNew.get()) break;
+                        int idx = next.getAndIncrement();
+                        if (idx >= targets.size()) break;
+                        Proxy p = targets.get(idx);
+                        testResults.put(p.proxy, "检测中…");
+                        ProxyChecker.Result checkResult = checker.check(p, BATCH_TIMEOUT_MS);
+                        if (gen != batchGeneration || !batchActive) return;
+                        boolean ok = checkResult.ok;
+                        testResults.put(p.proxy, checkResult.message);
+                        testedAt.put(p.proxy, System.currentTimeMillis());
+                        int doneN = tested.incrementAndGet();
+                        int aliveN = ok ? alive.incrementAndGet() : alive.get();
+                        if (ok && earlyStopAt > 0 && aliveN >= earlyStopAt) {
+                            if (stopNew.compareAndSet(false, true)) {
+                                batchEarlyStopped = true;
+                            }
+                        }
+                        long now = System.currentTimeMillis();
+                        long prev = lastUi.get();
+                        if (now - prev >= 250 && lastUi.compareAndSet(prev, now)) {
+                            mainHandler.post(() -> updateBatchProgress(gen, doneN, aliveN, false));
+                        }
+                    }
+                } finally {
+                    int left = workersLeft.decrementAndGet();
+                    if (left == 0) {
+                        final int d = tested.get();
+                        final int a = alive.get();
+                        mainHandler.post(() -> {
+                            if (gen == batchGeneration) {
+                                batchTested = d;
+                                batchAlive = a;
+                                updateBatchProgress(gen, d, a, true);
+                            }
+                        });
+                    }
                 }
             });
         }
@@ -856,7 +1009,10 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             return;
         }
         chipTestAll.setText("停止 " + formatCount(done) + "/" + formatCount(batchTotal));
-        if (aliveOnly || qualityLimit > 0) applyFilters();
+        // 边测边淘汰：已测得失效的节点立即从列表移除，不再等全部测完才清理
+        int pruned = pruneTestedDead();
+        if (pruned > 0) batchRemoved += pruned;
+        if (pruned > 0 || aliveOnly || qualityLimit > 0) applyFilters();
         else adapter.notifyDataSetChanged();
     }
 
@@ -864,37 +1020,62 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         if (gen != batchGeneration) return;
         batchRunning = false;
         batchActive = false;
+        clearTestingPlaceholders();
         chipTestAll.setSelected(false);
         chipTestAll.setText(R.string.bulk_test);
         int pendingLimit = pendingQualityLimit;
         pendingQualityLimit = 0;
+        // 真实测速判定失效的节点：从列表淘汰并持久化，避免反复显示一堆全红节点
+        int newlyRemoved = pruneTestedDead();
+        if (newlyRemoved > 0) batchRemoved += newlyRemoved;
+        int removedThisBatch = batchRemoved;
         if (pendingLimit > 0) {
-            // 由「优质节点·数量」发起的测速：完成后自动按真实延迟从低到高保留指定数量
             qualityLimit = pendingLimit;
             applyFilters();
             if (rvProxies != null) rvProxies.scrollToPosition(0);
-            toast("HTTPS 真实测速完成：可用 " + formatCount(batchAlive) + " 个；已筛选出优质 Top "
-                    + pendingLimit + "（实际 " + formatCount(filtered.size()) + " 个）");
+            String deadNote = removedThisBatch > 0 ? "，已移除 " + formatCount(removedThisBatch) + " 个失效节点" : "";
+            String modeNote = batchEarlyStopped
+                    ? "（快速模式：已测 " + formatCount(batchTested) + "/" + formatCount(batchTotal)
+                    + "，找到足够可用节点后自动停止）" : "";
+            toast("真实测速完成：可用 " + formatCount(batchAlive) + " 个" + deadNote
+                    + "；优质 Top " + pendingLimit + " 实际 " + formatCount(filtered.size()) + " 个" + modeNote);
+            persistHealthCache();
             return;
         }
         if (aliveOnly || qualityLimit > 0) applyFilters();
         else adapter.notifyDataSetChanged();
-        toast("HTTPS 真实测速完成：可用 " + formatCount(batchAlive) + " / " + formatCount(batchTotal)
-                + " 个（已通过完整 HTTPS 代理链路验证）");
+        String deadNote = removedThisBatch > 0 ? "，已移除 " + formatCount(removedThisBatch) + " 个失效节点" : "";
+        toast("HTTPS 真实测速完成：可用 " + formatCount(batchAlive) + " / 已测 "
+                + formatCount(batchTested) + " 个" + deadNote + "（已通过完整 HTTPS 代理链路验证）");
+        persistHealthCache();
     }
 
     private void cancelBulkTest(boolean notifyUser) {
         if (!batchRunning && !batchActive) return;
         batchActive = false;
         batchRunning = false;
+        int pending = pendingQualityLimit;
         pendingQualityLimit = 0;
+        batchEarlyStopped = false;
         batchGeneration++;
         clearTestingPlaceholders();
         chipTestAll.setSelected(false);
         chipTestAll.setText(R.string.bulk_test);
         if (notifyUser) {
-            adapter.notifyDataSetChanged();
-            toast("已停止测活");
+            int newlyRemoved = pruneTestedDead();
+            if (newlyRemoved > 0) batchRemoved += newlyRemoved;
+            int removedThisBatch = batchRemoved;
+            if (pending > 0) qualityLimit = pending;
+            if (aliveOnly || qualityLimit > 0 || newlyRemoved > 0) applyFilters();
+            else adapter.notifyDataSetChanged();
+            persistHealthCache();
+            if (pending > 0) {
+                toast("已停止测速，保留已找到的 " + formatCount(filtered.size()) + " 个可用节点");
+            } else if (removedThisBatch > 0) {
+                toast("已停止测活，并移除 " + formatCount(removedThisBatch) + " 个已测得失效节点");
+            } else {
+                toast("已停止测活");
+            }
         }
     }
 
@@ -910,8 +1091,12 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         batchActive = false;
         batchRunning = false;
         batchGeneration++;
+        batchEarlyStopped = false;
+        batchRemoved = 0;
         testResults.clear();
+        testedAt.clear();
         testingNow.clear();
+        removedDead.clear();
         aliveOnly = false;
         qualityLimit = 0;
         pendingQualityLimit = 0;
@@ -960,8 +1145,9 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(24), dp(8), dp(24), 0);
         TextView tip = new TextView(this);
-        tip.setText("按真实 HTTPS 测速延迟从低到高排序（同延迟时评分高、支持 HTTPS 优先）。\n输入需要保留的优质节点数量（1–"
-                + MAX_QUALITY_LIMIT + "）：");
+        tip.setText("按真实 HTTPS 测速延迟从低到高排序（同延迟时评分高、支持 HTTPS 优先）。\n"
+                + "可用不足时会自动快速测速，找到目标数量立即停止；已测失效节点会自动移除。\n"
+                + "输入需要保留的优质节点数量（1–" + MAX_QUALITY_LIMIT + "）：");
         tip.setTextSize(13);
         tip.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
         box.addView(tip);
@@ -1020,17 +1206,36 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             toast("当前筛选结果为空，没有可筛选的节点");
             return;
         }
-        String msg = "当前筛选范围共 " + formatCount(targets.size()) + " 个节点，已通过真实测速可用的有 "
+        final int availableCount = available;
+        String msg = "当前筛选范围共 " + formatCount(targets.size()) + " 个节点，最近已验证可用的有 "
                 + formatCount(available) + " 个，不足目标 Top " + limit + "。\n\n"
-                + "是否立即对当前筛选列表进行真实 HTTPS 端到端测速？测速完成后会自动按真实延迟从低到高保留 "
-                + limit + " 个优质节点（HTTP 代理需支持 CONNECT HTTPS）。";
+                + "是否立即开始「快速寻找可用节点」：按真实 HTTPS 端到端测速检测未验证节点，"
+                + "找到足够填补差额的可用节点后立即停止并显示结果（无需等待整份列表测完）；"
+                + "已测失效节点会自动从列表移除，未测节点保留。\n\n"
+                + "HTTP 代理需支持 CONNECT HTTPS 隧道，延迟为真实端到端耗时。";
         MaterialAlertDialogBuilder b = new MaterialAlertDialogBuilder(this)
-                .setTitle("测速结果不足")
+                .setTitle("快速寻找可用节点")
                 .setMessage(msg)
                 .setPositiveButton("立即测速并筛选", (d, w) -> {
+                    final List<Proxy> scanTargets = new ArrayList<>();
+                    for (Proxy p : targets) {
+                        if (!isAlive(p)) scanTargets.add(p);
+                    }
+                    if (scanTargets.isEmpty()) {
+                        toast("当前没有需要继续检测的节点");
+                        return;
+                    }
+                    Collections.shuffle(scanTargets, new java.util.Random(System.nanoTime()));
                     pendingQualityLimit = limit;
-                    startBulkTest(targets);
-                    toast("开始真实 HTTPS 测速，完成后自动筛选优质 Top " + limit);
+                    qualityLimit = limit;
+                    final int need = Math.max(1, limit - availableCount);
+                    batchTested = 0;
+                    batchAlive = 0;
+                    batchTotal = scanTargets.size();
+                    startBulkTest(scanTargets, need);
+                    applyFilters();
+                    toast("开始真实 HTTPS 测速：找到 " + formatCount(need)
+                            + " 个新的可用节点后立即显示优质 Top " + limit);
                 });
         if (available > 0) {
             b.setNegativeButton("仅用现有 " + formatCount(available) + " 个", (d, w) -> {
@@ -1551,7 +1756,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(30000);
                 conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.3 (Android)");
+                conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.4 (Android)");
                 conn.setRequestProperty("Accept", "application/vnd.android.package-archive,*/*");
                 conn.setRequestProperty("Cache-Control", "no-cache");
                 int code = conn.getResponseCode();
@@ -1793,7 +1998,10 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
                 + "（HTTP 代理 CONNECT 443 / HTTPS 代理先 TLS 再 CONNECT / SOCKS4 / SOCKS5）→ 与目标站点完成 TLS 握手"
                 + "→ 请求 204 并校验 HTTP 200/204；HTTP 代理必须支持 CONNECT HTTPS 隧道。延迟为含握手、隧道、TLS 与首包的真实耗时。\n"
                 + "优质节点：点击「优质节点·数量」可按真实测速延迟从低到高筛选 Top 25 / 50 / 100 或自定义数量；"
-                + "可用结果不足时可直接对当前列表发起真实测速并自动筛选。\n"
+                + "可用结果不足时自动开启快速模式：只检测尚未验证的节点，找到足够可用节点立即停止并显示，不必等待全部测完。\n"
+                + "淘汰失效节点：批量测速（含优质节点快速检测）判定不可用的节点会自动从列表移除并持久化，"
+                + "每 5 分钟重新同步同一批原仓库数据时不会复活；子标题与顶部协议统计只计算有效节点，"
+                + "原仓库数据时间戳更新后自动清空旧记录重新验证。重启后只信任最近 30 分钟内的可用测速结果。\n"
                 + "一键订阅：点击「订阅」把当前筛选结果发布为本地订阅链接，支持 Clash Meta / Mihomo（YAML）、"
                 + "sing-box（JSON）与 NekoBox / 通用 Base64 链接，也可导出文件分享；链接仅在订阅服务运行期间有效，导入后可停止。\n"
                 + "全局代理：点击节点右侧「启用代理」，按引导授予通知权限、忽略电池优化（后台运行）与系统 VPN 授权后，"
@@ -1811,12 +2019,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
                 .setTitle("关于「免费代理列表」")
                 .setMessage(msg)
                 .setNegativeButton("关闭", null)
-                .setNeutralButton("项目主页", (d, w) -> {
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(REPO_URL)));
-                    } catch (Exception ignored) {
-                    }
-                })
+                .setNeutralButton("恢复失效节点", (d, w) -> restoreRemovedNodes())
                 .setPositiveButton("检查更新", (d, w) -> checkAppUpdate(false, true))
                 .show();
     }
@@ -2082,11 +2285,13 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         netExecutor.execute(() -> {
             ProxyChecker.Result result = ProxyChecker.check(p, SINGLE_TIMEOUT_MS);
             testResults.put(key, result.message);
+            testedAt.put(key, System.currentTimeMillis());
             testingNow.remove(key);
             mainHandler.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (aliveOnly) applyFilters();
                 else adapter.notifyDataSetChanged();
+                persistHealthCache();
             });
         });
     }

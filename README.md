@@ -28,8 +28,8 @@
 > 1. 将 README、贡献指南、许可证参考译文与代理数据的中文可读字段本地化（匿名度、Unknown、常用城市名；无通用中文译名的偏远小镇保留原文）；
 > 2. 新增原生安卓客户端源码（`android/`），中文界面、内置离线数据；
 > 3. 集成 mihomo（Clash Meta）1.19.35 内核与 Android `VpnService`，可在节点卡片右侧一键启用真实全局代理；
-> 4. 新增按数量筛选优质节点（Top 25 / 50 / 100 / 自定义）与一键生成本地订阅链接（Clash Meta / sing-box / NekoBox 通用）；
-> 5. 提供可直接安装的 APK（`dist/free-proxy-list-zh-v1.3.0.apk`，并同步发布在 Releases）。
+> 4. 新增真实测速后自动淘汰失效节点、按数量快速筛选优质节点（Top 25 / 50 / 100 / 自定义）与一键生成本地订阅链接（Clash Meta / sing-box / NekoBox 通用）；
+> 5. 提供可直接安装的 APK（`dist/free-proxy-list-zh-v1.4.0.apk`，并同步发布在 Releases）。
 
 ## 📱 安卓客户端（新增）
 
@@ -42,28 +42,28 @@
 - 🗂️ **多维筛选**：点击顶部协议卡片按 HTTP / HTTPS / SOCKS4 / SOCKS5 筛选；支持匿名度（透明 / 匿名 / 高匿）、仅 HTTPS、仅收藏、国家/地区选择器与关键词搜索
 - ⭐ **收藏与复制**：一键收藏常用代理，点击复制完整代理地址（如 `socks5://1.2.3.4:1080`）
 - ⚡ **真实 HTTPS 端到端测速**：单条「检测」与批量「测活」都会完整模拟手机访问 HTTPS 网站：连接代理 → 协议握手（HTTP 代理发送 `CONNECT host:443`；HTTPS 代理先与代理做 TLS 再 CONNECT；SOCKS4 / SOCKS5 建立到目标 443 的隧道）→ 通过隧道与目标站点完成 TLS 握手 → 请求 `cp.cloudflare.com/generate_204`（备用 `connectivitycheck.gstatic.com/generate_204`），只有拿到 HTTP 200/204 才判定可用；**HTTP 代理必须支持 CONNECT HTTPS 隧道**，只支持普通 HTTP 的代理会明确显示不可用及原因。显示的延迟包含建连、代理握手、CONNECT、目标 TLS 握手与首包响应，是真实可用的端到端延迟，不再是 TCP 端口延迟或纯 HTTP 延迟
-- ✅ **批量测活 + 仅可用筛选**：批量检测当前筛选列表（可随时停止，最多 48 并发），测完后点「仅可用」只看真正可用的节点；批量检测期间自动暂停 5 分钟节点同步，避免检测被中断
-- 🏆 **优质节点 · 按数量筛选**：点击「优质节点·数量」可选 **Top 25 / Top 50 / Top 100 / 自定义数量（1–500）**；只保留已通过真实 HTTPS 测速的可用节点，按真实延迟从低到高排序（同延迟时评分高、支持 HTTPS 优先）；若当前可用结果不足，可直接对当前筛选列表发起真实测速并在完成后自动筛出指定数量的优质节点
+- ✅ **批量测活 + 淘汰失效节点 + 仅可用筛选**：批量检测当前筛选列表（可随时停止，最多 48 并发），每测完一个节点实时更新结果；测完后点「仅可用」只看真正可用的节点；**真实测速判定「不可用」的节点会自动从列表移除并持久化**，顶部协议统计与副标题同步只计算有效节点；同一批上游数据每 5 分钟重新同步时不会把已淘汰节点复活，原仓库数据时间戳变化时自动清空旧记录重新验证；应用重启后只信任最近 30 分钟内测出的可用结果。可在「关于 → 恢复失效节点」手动恢复被移除节点；批量检测期间自动暂停 5 分钟节点同步，避免检测被中断
+- 🏆 **优质节点 · 按数量快速筛选**：点击「优质节点·数量」可选 **Top 25 / Top 50 / Top 100 / 自定义数量（1–500）**；只保留已通过真实 HTTPS 测速的可用节点，按真实延迟从低到高排序（同延迟时评分高、支持 HTTPS 优先）；若当前可用结果不足，会先补齐差额再显示——**只检测尚未验证的节点，按随机顺序并发寻找，找到足够数量的可用节点后立即停止并显示结果**（无需等待整份列表测完），已测失效节点同步移除、未测节点保留，测速进度实时显示在结果栏
 - 🔗 **一键生成订阅链接（导入其他客户端）**：点击「订阅」把当前筛选结果发布为手机本地订阅服务，随机 token 校验，提供三种格式：
   - **Clash Meta / Mihomo**：标准 Clash YAML 订阅（HTTP / HTTPS / SOCKS5；自动跳过 Clash 不支持的 SOCKS4 并提示数量）
   - **sing-box**：完整 JSON 配置（HTTP / HTTPS / SOCKS4 / SOCKS5 全协议支持，含 selector + URLTest 自动选优）
   - **NekoBox / 通用 Base64 订阅**：分享链接列表整体 Base64，适配 NekoBox、v2rayN 等
   - 弹窗同时给出「本机 127.0.0.1」和「局域网 IPv4」两种地址一键复制，并支持导出 Clash YAML / sing-box JSON 文件用系统分享发送给其他客户端；订阅由前台服务保活，导入完成后可在弹窗或通知栏随时停止，停止订阅不影响 VPN 代理
 - 🌐 **Clash 内核全局代理（VpnService）**：
-  - 集成 mihomo 1.19.35（Clash Meta）原生内核（arm64-v8a + armeabi-v7a）与 Android `VpnService`，建立系统级 TUN 全局代理
+  - 集成 mihomo 1.19.35（Clash Meta）原生内核（arm64-v8a + armeabi-v7a）与 Android `VpnService`，使用官方 `cmfa` 构建标签（不再读取普通应用无权限访问的 `/data/system/packages.xml`），修复 Android 10 等系统上 TUN 启动报 `build android rules: read packages list: permission denied` 的问题，建立系统级 TUN 全局代理
   - 节点卡片右侧新增「**启用代理**」按钮：首次启用会按系统引导依次申请 **通知权限（Android 13+）→ 忽略电池优化（后台保活）→ 系统 VPN 授权**，全部处理完成后启动内置 mihomo 内核并启用该节点代理
   - 本地 SOCKS5 中继把 Clash 流量转为当前节点真实的 HTTP / HTTPS / SOCKS4 / SOCKS5 协议，四种节点都能真正走通
   - 启用成功后状态栏常驻通知标题「**已锁定**」，应用顶部同时显示绿色「已锁定 · 全局代理运行中」状态条；活动节点的按钮显示红色「**取消代理**」，**直接点击立即断开该节点代理，不再弹二次确认框**；顶部状态条和通知栏「停止代理」同样一键取消；点击其他节点的「启用代理」即可直接切换节点
   - fake-ip DNS + 强制 IPv4，仅本应用流量绕过 VPN 防止回环；停止或系统撤销 VPN 时自动回收内核与 TUN 资源
 - 📤 **导出与分享**：把当前筛选结果一键复制或导出为 `.txt` 文件分享
-- 🔄 **节点自动同步（原仓库）**：应用每 5 分钟自动从上游原仓库 `proxifly/free-proxy-list` 拉取最新 `proxies/all/data.json`，按内置映射表实时中文化显示并缓存；切回应用时若距上次同步超过 5 分钟会立即同步，也可点右上角「同步节点」手动刷新，网络失败时继续使用本地缓存
+- 🔄 **节点自动同步（原仓库）+ 本地真实验证**：上游仓库本身只发布抓取后的节点数据与 `meta/data.json` 时间戳（无客户端验证/淘汰代码），因此安卓端每 5 分钟同步 `proxies/all/data.json` 后，再由本机执行真实 HTTPS 测速淘汰失效节点；按内置映射表实时中文化显示并缓存；切回应用时若距上次同步超过 5 分钟会立即同步，也可点右上角「同步节点」手动刷新，网络失败时继续使用本地缓存
 - ⬆️ **软件自更新（本仓库）**：启动后自动检查（也可在「关于 → 检查更新」手动触发）本仓库根目录的 `version.json`（备用 GitHub Release API），发现新版本会提示并自动下载 APK，校验 SHA-256 后调起系统安装覆盖旧版
 
 **下载方式：**
 
 - 最新版：[Releases 页面](https://github.com/ETQWFD/free-proxy-list-zh/releases/latest)
-- 仓库内文件：[`dist/free-proxy-list-zh-v1.3.0.apk`](dist/free-proxy-list-zh-v1.3.0.apk)
-- 直链下载：<https://github.com/ETQWFD/free-proxy-list-zh/raw/main/dist/free-proxy-list-zh-v1.3.0.apk>
+- 仓库内文件：[`dist/free-proxy-list-zh-v1.4.0.apk`](dist/free-proxy-list-zh-v1.4.0.apk)
+- 直链下载：<https://github.com/ETQWFD/free-proxy-list-zh/raw/main/dist/free-proxy-list-zh-v1.4.0.apk>
 
 **从源码构建：**
 
