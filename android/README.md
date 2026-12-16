@@ -41,6 +41,7 @@ android/
 │       │   ├── Proxy.java           # 数据模型
 │       │   └── CountryNames.java    # 146 个国家/地区的中文名称
 │       └── res/               # 布局、主题、图标
+│   └── src/test/              # Robolectric 单元测试
 ├── keystore/freeproxy.jks     # 公共演示签名密钥（口令：freeproxy2026）
 ├── build.gradle
 ├── settings.gradle
@@ -60,6 +61,16 @@ export ANDROID_HOME=/path/to/android-sdk
 ```
 
 也可直接使用已发布的 APK：仓库 `dist/free-proxy-list-zh-v1.0.0.apk` 或 Releases 页面。
+
+## 测试
+
+数据解析与主界面交互测试基于 JUnit 4 + Robolectric：
+
+```shell
+./gradlew testDebugUnitTest
+```
+
+覆盖：13,002 条数据加载、HTTP / 高匿 / 仅 HTTPS 筛选、关键词搜索、国家选择与关于弹窗、收藏功能。
 
 ## 签名说明
 
