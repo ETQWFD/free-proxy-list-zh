@@ -1,0 +1,237 @@
+<p align="center">
+  <a href="https://proxifly.dev"><img src="https://cdn.itwcreativeworks.com/assets/proxifly/images/logo/proxifly-brandmark-black-x.svg" width="100px" alt="Proxifly"></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/每5分钟更新-通过-success">
+  <br>
+  <a href="https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/all/data.txt"><img src="https://img.shields.io/badge/全部-13002-blue"></a>
+  <a href="https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/http/data.txt"><img src="https://img.shields.io/badge/http-4191-blue"></a>
+  <a href="https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/https/data.txt"><img src="https://img.shields.io/badge/https-1054-blue"></a>
+  <a href="https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks4/data.txt"><img src="https://img.shields.io/badge/socks4-1101-blue"></a>
+  <a href="https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks5/data.txt"><img src="https://img.shields.io/badge/socks5-6656-blue"></a>
+  <br>
+  <img src="https://img.shields.io/badge/平台-Android-3DDC84?logo=android&logoColor=white">
+  <img src="https://img.shields.io/github/license/ETQWFD/free-proxy-list-zh">
+  <br>
+  <br>
+  <a href="https://github.com/ETQWFD/free-proxy-list-zh/releases/latest">📱 下载安卓 APK</a> | <a href="https://github.com/ETQWFD/free-proxy-list-zh/tree/main/android">安卓源码</a> | <a href="https://github.com/proxifly/free-proxy-list">上游原仓库</a> | <a href="https://proxifly.dev">Proxifly 官网</a>
+</p>
+
+# 🌎 Proxifly 免费代理列表（简体中文版）
+
+每隔 5 分钟，**Proxifly** 都会从互联网各处抓取最新鲜的免费代理，包括 **HTTP**、**HTTPS**、**SOCKS4** 和 **SOCKS5** 代理。
+
+> 最新一次更新中，Proxifly 从 **146** 个国家和地区找到了 **13002** 个可用代理（数据时间：2026-12-16 11:52，北京时间；原始时间戳：2026-12-16T03:52:22.216Z）。
+
+> **项目说明**：本项目是 [proxifly/free-proxy-list](https://github.com/proxifly/free-proxy-list) 的非官方简体中文版，原项目采用 GPL-3.0 许可证。本仓库完成了三项工作：
+> 1. 将 README、贡献指南、许可证参考译文与全部代理数据（国家/地区、匿名度、Unknown、城市名等可读文本）翻译为中文；
+> 2. 新增原生安卓客户端源码（`android/`），中文界面、内置离线数据；
+> 3. 提供可直接安装的 APK（`dist/free-proxy-list-zh-v1.0.0.apk`，并同步发布在 Releases）。
+
+## 📱 安卓客户端（新增）
+
+原仓库只是数据仓库，并没有安卓客户端。本仓库在 `android/` 中新增了**完全原生编写的中文安卓 APP**，无需任何第三方运行时，纯 Java 实现，无原生库，**32 位 / 64 位设备通用**（支持 Android 6.0 及以上，已适配 Android 10 与 Android 15）。
+
+**主要功能：**
+
+- 📴 **离线可用**：安装包内置完整的最新中文代理数据（13002 条），首次打开即可直接筛选使用
+- 🔎 **中文界面**：协议、匿名度、国家/地区、城市全部中文化展示
+- 🗂️ **多维筛选**：点击顶部协议卡片按 HTTP / HTTPS / SOCKS4 / SOCKS5 筛选；支持匿名度（透明 / 匿名 / 高匿）、仅 HTTPS、仅收藏、国家/地区选择器与关键词搜索
+- ⭐ **收藏与复制**：一键收藏常用代理，点击复制完整代理地址（如 `socks5://1.2.3.4:1080`）
+- ⚡ **连通性检测**：对单条代理发起 TCP 连接测试并显示延迟
+- 📤 **导出与分享**：把当前筛选结果一键复制或导出为 `.txt` 文件分享
+- 🔄 **在线更新**：联网时一键从本仓库拉取最新数据，失败自动回退本地内置数据
+
+**下载方式：**
+
+- 最新版：[Releases 页面](https://github.com/ETQWFD/free-proxy-list-zh/releases/latest)
+- 仓库内文件：[`dist/free-proxy-list-zh-v1.0.0.apk`](dist/free-proxy-list-zh-v1.0.0.apk)
+- 直链下载：<https://github.com/ETQWFD/free-proxy-list-zh/raw/main/dist/free-proxy-list-zh-v1.0.0.apk>
+
+**从源码构建：**
+
+```shell
+cd android
+ANDROID_HOME=/path/to/android-sdk ./gradlew assembleRelease
+# 产物：android/app/build/outputs/apk/release/app-release.apk
+```
+
+> 安卓端源码位于 [`android/`](android/)，应用 ID 为 `com.etc.freeproxylist`，数据来源标注为 Proxifly（GPL-3.0）。
+
+## 🦄 功能特点
+
+* ⚡ 速度极快
+* 📝 每 5 分钟验证一次
+* 📓 按 **HTTP**、**HTTPS**、**SOCKS4**、**SOCKS5** 分类整理
+* 🌎 包含来自 **146** 个国家和地区的代理
+* 📦 提供 **.json**、**.txt**、**.csv** 与 **.yaml** 四种格式
+* 🔐 支持 HTTPS 连接
+* 😊 自动去重
+
+## 💛 赞助商
+
+#### <a href="https://github.com/omegajs-dev/omega">OMEGA</a> —— 用于创建和运营品牌的全能型 JavaScript 框架。
+<a href="https://github.com/omegajs-dev/omega"><img src="sponsors/omega.gif" alt="OMEGA" width="100%"></a>
+
+#### <a href="https://github.com/itw-creative-works/workkit">workkit</a> —— 面向 Claude Code 的问题流水线工作流插件。
+<a href="https://github.com/itw-creative-works/workkit"><img src="sponsors/workkit.gif" alt="workkit" width="100%"></a>
+
+## 📦 如何使用这些代理？
+
+获取代理有几种方式：
+
+🛑 使用本项目时，请遵守 [GitHub 可接受使用政策](https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies)。请负责任地使用这些代理，不得滥用，也不得用于任何违法目的。
+
+### 👑 从官网下载：[免费代理列表](https://proxifly.dev/tools/proxy-list)
+
+[![从官网查看免费代理列表](https://flat.badgen.net/badge/label/Download%20from%20Website?icon=chrome&color=4285F4&label=&labelColor=4285F4&scale=1.5)](https://proxifly.dev/tools/proxy-list)
+
+### 💎 下载官方[免费代理抓取软件](https://proxifly.dev/download)
+
+[![Windows](https://flat.badgen.net/badge/label/Windows?icon=windows&color=blue&label=&labelColor=blue&scale=1.5)](https://proxifly.dev/download?download=windows)
+[![MacOS](https://flat.badgen.net/badge/label/MacOS?icon=apple&color=black&label=&labelColor=black&scale=1.5)](https://proxifly.dev/download?download=macos)
+[![Linux](https://flat.badgen.net/badge/label/Linux?icon=terminal&color=orange&label=&labelColor=orange&scale=1.5)](https://proxifly.dev/download?download=linux)
+
+### 🔗 直接下载链接（本中文仓库）
+
+点击你需要的文件格式，获取最新中文版列表：
+
+| 类型 | 数量 | .json | .txt | .csv | .yaml |
+|------|------|-------|------|------|-------|
+| 全部代理 | 13002 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/all/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/all/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/all/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/all/data.yaml) |
+| HTTP 代理 | 4191 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/http/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/http/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/http/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/http/data.yaml) |
+| HTTPS 代理 | 1054 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/https/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/https/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/https/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/https/data.yaml) |
+| SOCKS4 代理 | 1101 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks4/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks4/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks4/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks4/data.yaml) |
+| SOCKS5 代理 | 6656 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks5/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks5/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks5/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks5/data.yaml) |
+| 美国代理（[查看更多国家/地区](https://github.com/ETQWFD/free-proxy-list-zh/tree/main/proxies/countries)） | 2924 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/countries/US/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/countries/US/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/countries/US/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/countries/US/data.yaml) |
+
+#### 其他分类代理
+
+* [🌎 按国家/地区获取代理](https://github.com/ETQWFD/free-proxy-list-zh/tree/main/proxies/countries)
+* [🧩 按协议获取代理](https://github.com/ETQWFD/free-proxy-list-zh/tree/main/proxies/protocols)
+
+## 📚 中文数据格式说明
+
+JSON 中的字段名保持原样，便于程序直接读取；可读文本字段已翻译为中文：
+
+```json
+{
+  "proxy": "socks5://208.102.51.6:58208",
+  "protocol": "socks5",
+  "ip": "208.102.51.6",
+  "port": 58208,
+  "https": false,
+  "anonymity": "透明",
+  "score": 1,
+  "geolocation": {
+    "country": "US",
+    "city": "亚历山大"
+  }
+}
+```
+
+- `protocol` 保持 `http` / `https` / `socks4` / `socks5` 标准写法；`country` 保持 ISO 国家/地区代码。
+- `anonymity`：`transparent` → **透明**，`anonymous` → **匿名**，`elite` → **高匿**。
+- `geolocation.city`：`Unknown` 与空值统一译为 **未知**；常用城市译为中文，无通用中文译名的偏远城镇保留原文（约 88% 的已填城市条目完成本地化，映射表见 [`tools/city_zh_map.json`](tools/city_zh_map.json)）。
+- `.csv` 列顺序不变：`代理地址,国家代码,城市`；`.txt` 仅包含代理地址；`.yaml` 与 JSON 字段一一对应。
+
+## 🙌 使用 Proxifly NPM 模块
+
+通过官方 **Proxifly NPM 模块**，可以轻松在你的应用中获取最新代理：
+
+```shell
+# 运行以下命令安装模块：
+npm install proxifly
+```
+
+```js
+// ESM
+import Proxifly from 'proxifly';
+
+// CommonJS
+const Proxifly = require('proxifly');
+```
+
+```js
+const proxifly = new Proxifly({
+  // 非必填；填写后可解除调用次数限制（在 https://proxifly.dev 获取密钥）。
+  apiKey: 'your-api-key'
+});
+```
+
+`https://ip:port` 形式的代理，表示你的客户端会直接与代理建立 TLS 连接；这与 HTTP 代理上的 `https` 标志不是一回事（后者仅表示该代理可以访问 HTTPS 目标地址）。
+
+```js
+// 按所需条件获取代理：
+proxifly.getProxy({
+  protocol: 'http', // http | https | socks4 | socks5
+  anonymity: 'elite', // transparent | anonymous | elite
+  country: 'US', // ISO 国家代码
+  https: true, // true | false
+  format: 'json', // json | text
+  quantity: 1, // 1 - 20
+})
+.then(proxy => {
+  console.log('代理：', proxy);
+})
+.catch(e => {
+  console.error(e);
+})
+```
+
+## 🔑 使用 cURL 获取
+
+使用以下命令获取最新中文版代理列表：
+
+#### 全部代理
+```shell
+curl -sL https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/all/data.txt -o all.txt
+```
+
+#### HTTP 代理
+```shell
+curl -sL https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/http/data.txt -o http.txt
+```
+
+#### HTTPS 代理
+```shell
+curl -sL https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/https/data.txt -o https.txt
+```
+
+#### SOCKS4 代理
+```shell
+curl -sL https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks4/data.txt -o socks4.txt
+```
+
+#### SOCKS5 代理
+```shell
+curl -sL https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks5/data.txt -o socks5.txt
+```
+
+#### 美国代理（[查看更多国家/地区](https://github.com/ETQWFD/free-proxy-list-zh/tree/main/proxies/countries)）
+```shell
+curl -sL https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/countries/US/data.txt -o us.txt
+```
+
+## 🛠️ 翻译脚本与复现
+
+仓库附带两个可复现脚本：
+
+```shell
+# 使用城市映射表重新翻译 proxies/ 下全部数据（幂等，可重复执行）
+python3 tools/translate_to_zh.py
+```
+
+- [`tools/city_zh_map.json`](tools/city_zh_map.json)：城市/国家 → 中文译名映射表（由 GeoNames 城市库 + 人工校对生成）。
+- [`tools/translate_to_zh.py`](tools/translate_to_zh.py)：批量翻译 JSON / YAML / CSV 中的 `anonymity`、`city` 字段。
+
+## 🤝 参与贡献
+
+欢迎贡献，非常感谢你的每一份帮助！详情见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 📄 许可证与致谢
+
+- 原项目：[proxifly/free-proxy-list](https://github.com/proxifly/free-proxy-list)（作者 Proxifly），采用 **GNU GPL-3.0** 许可证。
+- 本中文版仓库及安卓客户端同样采用 **GPL-3.0**，保留原作者版权与许可证声明；英文原文见 [`LICENSE`](LICENSE)，中文参考译文见 [`LICENSE.zh-CN.md`](LICENSE.zh-CN.md)（非官方译本，以英文原文为准）。
+- 代理数据来源于公开网络，由 Proxifly 抓取与验证；免费代理的稳定性、速度与隐私安全性均无法保证，请勿用于账号登录、支付等敏感用途，并遵守所在地法律法规。

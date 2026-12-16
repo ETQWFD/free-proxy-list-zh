@@ -1,0 +1,54 @@
+[
+  {
+    "proxy": "http://196.1.97.198:80",
+    "protocol": "http",
+    "ip": "196.1.97.198",
+    "port": 80,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "SN",
+      "city": "未知"
+    }
+  },
+  {
+    "proxy": "http://196.1.93.16:80",
+    "protocol": "http",
+    "ip": "196.1.93.16",
+    "port": 80,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "SN",
+      "city": "达喀尔"
+    }
+  },
+  {
+    "proxy": "http://154.65.39.8:80",
+    "protocol": "http",
+    "ip": "154.65.39.8",
+    "port": 80,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "SN",
+      "city": "未知"
+    }
+  },
+  {
+    "proxy": "http://196.1.95.124:80",
+    "protocol": "http",
+    "ip": "196.1.95.124",
+    "port": 80,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "SN",
+      "city": "达喀尔"
+    }
+  }
+]

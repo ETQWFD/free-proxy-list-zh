@@ -1,0 +1,28 @@
+[
+  {
+    "proxy": "socks5://188.137.250.114:1080",
+    "protocol": "socks5",
+    "ip": "188.137.250.114",
+    "port": 1080,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "BH",
+      "city": "未知"
+    }
+  },
+  {
+    "proxy": "http://188.137.244.116:3128",
+    "protocol": "http",
+    "ip": "188.137.244.116",
+    "port": 3128,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "BH",
+      "city": "未知"
+    }
+  }
+]

@@ -1,0 +1,110 @@
+- proxy: socks4://46.55.3.113:1080
+  protocol: socks4
+  ip: 46.55.3.113
+  port: 1080
+  https: false
+  anonymity: 透明
+  score: 1
+  geolocation:
+    country: MD
+    city: 基希讷乌
+- proxy: https://178.175.134.186:443
+  protocol: https
+  ip: 178.175.134.186
+  port: 443
+  https: true
+  anonymity: 透明
+  score: 1
+  geolocation:
+    country: MD
+    city: 基希讷乌
+- proxy: https://178.175.134.186:9443
+  protocol: https
+  ip: 178.175.134.186
+  port: 9443
+  https: true
+  anonymity: 透明
+  score: 1
+  geolocation:
+    country: MD
+    city: 基希讷乌
+- proxy: socks5://109.107.166.207:30385
+  protocol: socks5
+  ip: 109.107.166.207
+  port: 30385
+  https: false
+  anonymity: 透明
+  score: 1
+  geolocation:
+    country: MD
+    city: Soroca
+- proxy: socks5://95.65.99.157:1080
+  protocol: socks5
+  ip: 95.65.99.157
+  port: 1080
+  https: false
+  anonymity: 透明
+  score: 1
+  geolocation:
+    country: MD
+    city: 卡胡尔
+- proxy: socks5://45.142.212.32:40001
+  protocol: socks5
+  ip: 45.142.212.32
+  port: 40001
+  https: false
+  anonymity: 透明
+  score: 1
+  geolocation:
+    country: MD
+    city: 基希讷乌
+- proxy: socks5://5.181.158.54:1080
+  protocol: socks5
+  ip: 5.181.158.54
+  port: 1080
+  https: false
+  anonymity: 透明
+  score: 1
+  geolocation:
+    country: MD
+    city: 基希讷乌
+- proxy: socks5://94.103.2.238:1080
+  protocol: socks5
+  ip: 94.103.2.238
+  port: 1080
+  https: false
+  anonymity: 透明
+  score: 1
+  geolocation:
+    country: MD
+    city: 蒂吉纳
+- proxy: socks5://2.56.3.159:1080
+  protocol: socks5
+  ip: 2.56.3.159
+  port: 1080
+  https: false
+  anonymity: 透明
+  score: 1
+  geolocation:
+    country: MD
+    city: 未知
+- proxy: socks5://94.103.15.230:11080
+  protocol: socks5
+  ip: 94.103.15.230
+  port: 11080
+  https: false
+  anonymity: 透明
+  score: 1
+  geolocation:
+    country: MD
+    city: 蒂吉纳
+- proxy: http://46.55.3.113:1080
+  protocol: http
+  ip: 46.55.3.113
+  port: 1080
+  https: false
+  anonymity: 透明
+  score: 1
+  geolocation:
+    country: MD
+    city: 基希讷乌

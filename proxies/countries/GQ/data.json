@@ -1,0 +1,15 @@
+[
+  {
+    "proxy": "socks4://102.164.251.242:4153",
+    "protocol": "socks4",
+    "ip": "102.164.251.242",
+    "port": 4153,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "GQ",
+      "city": "未知"
+    }
+  }
+]

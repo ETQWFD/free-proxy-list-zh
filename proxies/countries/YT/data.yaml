@@ -1,0 +1,10 @@
+- proxy: http://41.242.116.150:50000
+  protocol: http
+  ip: 41.242.116.150
+  port: 50000
+  https: false
+  anonymity: 透明
+  score: 1
+  geolocation:
+    country: YT
+    city: Mamoudzou
