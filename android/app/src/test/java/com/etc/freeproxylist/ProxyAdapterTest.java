@@ -24,7 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** 验证节点卡片右侧「启用代理/已启用/连接中」按钮状态与回调。 */
+/** 验证节点卡片右侧「启用代理/取消代理/连接中」按钮状态与回调。 */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
 public class ProxyAdapterTest {
@@ -70,7 +70,11 @@ public class ProxyAdapterTest {
 
         adapter.setProxyStates(p.proxy, null);
         adapter.onBindViewHolder(holder, 0);
-        assertEquals("已启用", btnEnable.getText().toString());
+        assertEquals("取消代理", btnEnable.getText().toString());
+        // 活动节点按钮直接回调，由 MainActivity 立即取消该节点代理（不弹确认框）
+        clicked.set(null);
+        btnEnable.performClick();
+        assertEquals(p, clicked.get());
 
         adapter.setProxyStates(null, p.proxy);
         adapter.onBindViewHolder(holder, 0);

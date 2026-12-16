@@ -1,8 +1,8 @@
 {
-  "versionCode": 10200,
-  "versionName": "1.2.0",
-  "apkUrl": "https://github.com/ETQWFD/free-proxy-list-zh/releases/download/v1.2.0/free-proxy-list-zh-v1.2.0.apk",
-  "sha256": "f7ad30ba9dd04b2b570e628a03980e4d2a54e24e2eafc0f32f88eab30d03ad1f",
-  "size": 40123135,
-  "notes": "1. 测速改为真实代理链路检测：完整走 HTTP/HTTPS/SOCKS4/SOCKS5 协议握手并通过代理请求 204 探测地址，仅 HTTP 200/204 才判可用，延迟包含建连+握手+首包响应，失败显示真实原因；\n2. 集成 mihomo 1.19.35（Clash Meta）原生内核（arm64-v8a + armeabi-v7a）与 Android VpnService 全局代理；\n3. 节点卡片右侧新增「启用代理」按钮：点击并授予系统 VPN 权限后启用该节点代理，状态栏常驻「已锁定」通知，应用顶部同步显示已锁定状态条；\n4. 本地 SOCKS5 中继支持把节点按 HTTP/HTTPS/SOCKS4/SOCKS5 真实协议转发；支持停止代理与点击其他节点直接切换；\n5. 批量真实测速最多 48 并发且期间暂停节点同步防打断；修复 5 分钟同步/更新检查流程，保留原仓库节点每 5 分钟自动拉取与软件自更新。"
+  "versionCode": 10300,
+  "versionName": "1.3.0",
+  "apkUrl": "https://github.com/ETQWFD/free-proxy-list-zh/releases/download/v1.3.0/free-proxy-list-zh-v1.3.0.apk",
+  "sha256": "4827ad4b60971aaa753930821cb6a4b0ac603f07da558425d3612197fafbfc1d",
+  "size": 40139548,
+  "notes": "1. 延迟检测升级为完整 HTTPS 端到端链路：代理握手（HTTP CONNECT 443 / HTTPS 代理 TLS+CONNECT / SOCKS4/5 到 443）→ 与目标 TLS 握手 → HTTPS 请求 204 探测地址并校验 200/204，延迟包含建连、握手与首包，不再是 TCP 或纯 HTTP 假延迟；不支持 CONNECT 隧道的 HTTP 代理会标明不可用；\n2. 新增「优质节点·数量」筛选：支持 Top 25 / Top 50 / Top 100 / 自定义（1–500），仅保留已通过真实 HTTPS 测速的节点并按真实延迟升序排列；可用不足时可一键立即测速并自动筛选；\n3. 新增「订阅」一键生成手机本地订阅链接（随机 token 校验，前台服务保活，可随时停止）：支持 Clash Meta/Mihomo YAML、sing-box JSON（含 selector + URLTest）、NekoBox/通用 Base64 链接，三格式均可复制本机与局域网地址，并支持导出文件分享；\n4. 节点启用代理时补齐通知权限（Android 13+）、忽略电池优化（后台保活）与系统 VPN 授权引导；活动节点按钮改为红色「取消代理」，直接点击立即停止该节点代理，无需二次确认；顶部状态条与通知栏均可直接取消；\n5. 内置 mihomo 1.19.35 内核与双 ABI 原生库，全局 TUN 代理、5 分钟节点自动同步与本仓库自更新保持可用；新增/更新 41 项单元测试全部通过。"
 }

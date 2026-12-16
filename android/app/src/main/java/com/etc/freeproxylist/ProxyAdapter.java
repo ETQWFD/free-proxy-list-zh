@@ -102,8 +102,9 @@ public class ProxyAdapter extends RecyclerView.Adapter<ProxyAdapter.VH> {
         boolean pending = p.proxy.equals(pendingProxyKey);
         int enableColor;
         if (active) {
-            h.btnEnable.setText(R.string.proxy_enabled);
-            enableColor = ContextCompat.getColor(ctx, R.color.success);
+            // 当前已启用的节点直接显示「取消代理」，点击后立即断开，不再弹二次确认
+            h.btnEnable.setText(R.string.cancel_proxy);
+            enableColor = ContextCompat.getColor(ctx, R.color.danger);
         } else if (pending) {
             h.btnEnable.setText(R.string.proxy_connecting);
             enableColor = ContextCompat.getColor(ctx, R.color.warning);

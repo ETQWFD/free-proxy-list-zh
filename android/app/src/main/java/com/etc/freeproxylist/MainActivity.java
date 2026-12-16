@@ -11,16 +11,24 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
 import android.net.Uri;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.LayoutInflater;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
@@ -30,6 +38,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -52,14 +61,19 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
+import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -78,8 +92,10 @@ import java.util.concurrent.atomic.AtomicLong;
  * 免费代理列表（Proxifly 简体中文版）主界面。
  * 节点数据每 5 分钟自动从原仓库 proxifly/free-proxy-list 拉取并中文化显示；
  * 软件自身更新从 ETQWFD/free-proxy-list-zh 检查并自动下载 APK 调起替换安装；
- * 支持真实代理链路测速与「仅可用」筛选；点击节点右侧「启用代理」后通过
- * VpnService 授权启动 Clash（mihomo）内核，建立系统级全局代理并在通知栏显示「已锁定」。
+ * 支持真实 HTTPS 端到端测速、「仅可用」与按数量筛选优质节点（Top 25/50/100/自定义）；
+ * 点击节点右侧「启用代理」后通过 VpnService 授权启动 Clash（mihomo）内核，
+ * 建立系统级全局代理并在通知栏显示「已锁定」，活动节点按钮直接点击即取消代理；
+ * 支持一键生成 Clash Meta / sing-box / NekoBox 本地订阅链接并导出。
  */
 public class MainActivity extends AppCompatActivity implements ProxyAdapter.Listener {
 
@@ -89,14 +105,17 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     static final String KEY_LAST_UPDATE_CHECK = "last_update_check";
     static final String KEY_PROMPTED_VERSION = "prompted_update_code";
     static final String KEY_NOTIFICATION_ASKED = "notification_permission_asked";
+    static final String KEY_BATTERY_ASKED = "battery_optimization_asked";
 
     static final long SYNC_INTERVAL_MS = 5 * 60 * 1000L;
     static final long UPDATE_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000L;
-    private static final int BATCH_TIMEOUT_MS = 2500;
-    private static final int SINGLE_TIMEOUT_MS = 5000;
+    private static final int BATCH_TIMEOUT_MS = 3000;
+    private static final int SINGLE_TIMEOUT_MS = 6000;
     private static final int HEALTH_THREADS = 48;
     private static final int REQUEST_VPN_PERMISSION = 2001;
     private static final int REQUEST_NOTIFICATION_PERMISSION = 2002;
+    private static final int REQUEST_BATTERY_OPTIMIZATION = 2003;
+    static final int MAX_QUALITY_LIMIT = 500;
 
     /** 原仓库（节点数据来源）。 */
     private static final String UPSTREAM_RAW_BASE =
@@ -151,6 +170,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     private TextView chipCountry;
     private TextView chipAlive;
     private TextView chipTestAll;
+    private TextView chipQuality;
+    private TextView btnSubscribe;
     private RecyclerView rvProxies;
     private View emptyView;
     private View loadingView;
@@ -163,6 +184,9 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     private boolean httpsOnly;
     private boolean favOnly;
     private boolean aliveOnly;
+    // 优质节点筛选：0 表示关闭；大于 0 表示按真实延迟从低到高只保留前 qualityLimit 个可用节点
+    private int qualityLimit;
+    private int pendingQualityLimit;
     private boolean dataReady;
     private boolean updating;
     private boolean dataFromOnline;
@@ -192,6 +216,27 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     private String pendingVpnProxyKey;
     private String activeVpnProxyKey;
     private boolean vpnReceiverRegistered;
+    // 本地订阅状态
+    private boolean subscriptionReceiverRegistered;
+    private boolean pendingShowSubscriptionDialog;
+    private final List<Proxy> lastSubscriptionNodes = new ArrayList<>();
+    private final BroadcastReceiver subscriptionStateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !SubscriptionService.ACTION_STATE.equals(intent.getAction())) return;
+            boolean ready = intent.getBooleanExtra(SubscriptionService.EXTRA_READY, false);
+            String error = intent.getStringExtra(SubscriptionService.EXTRA_ERROR);
+            if (ready) {
+                if (pendingShowSubscriptionDialog) {
+                    pendingShowSubscriptionDialog = false;
+                    showSubscriptionDialog();
+                }
+            } else if (error != null && !error.isEmpty()) {
+                pendingShowSubscriptionDialog = false;
+                toast("订阅服务启动失败：" + error);
+            }
+        }
+    };
     private final BroadcastReceiver vpnStateReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -232,6 +277,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         loadFavorites();
         setupListeners();
         registerVpnReceiver();
+        registerSubscriptionReceiver();
         loadLocalData();
     }
 
@@ -262,6 +308,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         chipCountry = findViewById(R.id.chipCountry);
         chipAlive = findViewById(R.id.chipAlive);
         chipTestAll = findViewById(R.id.chipTestAll);
+        chipQuality = findViewById(R.id.chipQuality);
+        btnSubscribe = findViewById(R.id.btnSubscribe);
         rvProxies = findViewById(R.id.rvProxies);
         emptyView = findViewById(R.id.emptyView);
         loadingView = findViewById(R.id.loadingView);
@@ -373,6 +421,10 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         chipCountry.setOnClickListener(chipClick);
         chipAlive.setOnClickListener(chipClick);
         chipTestAll.setOnClickListener(chipClick);
+        chipQuality.setOnClickListener(v -> {
+            if (!dataReady) return;
+            showQualityDialog();
+        });
 
         View.OnClickListener protoClick = v -> {
             String p = null;
@@ -390,11 +442,13 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
 
         btnUpdate.setOnClickListener(v -> startManualSync());
         btnAbout.setOnClickListener(v -> showAboutDialog());
+        btnSubscribe.setOnClickListener(v -> startSubscriptionFlow());
         btnCopyList.setOnClickListener(v -> copyFilteredList());
         btnShare.setOnClickListener(v -> shareFilteredList());
         btnReset.setOnClickListener(v -> resetFilters());
         findViewById(R.id.btnResetEmpty).setOnClickListener(v -> resetFilters());
-        tvVpnStatus.setOnClickListener(v -> confirmStopProxy());
+        // 顶部「已锁定」状态条与活动节点按钮一致：直接点击即取消代理，不再二次确认
+        tvVpnStatus.setOnClickListener(v -> stopVpnService());
     }
 
     // ---------- 数据加载与同步 ----------
@@ -540,7 +594,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             conn.setConnectTimeout(8000);
             conn.setReadTimeout(20000);
             conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.2 (Android)");
+            conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.3 (Android)");
             conn.setRequestProperty("Accept", "application/json,text/plain,*/*");
             conn.setRequestProperty("Cache-Control", "no-cache");
             int code = conn.getResponseCode();
@@ -606,11 +660,34 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     private void applyFilters() {
         if (!dataReady) return;
         String q = etSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
-        filtered.clear();
+        List<Proxy> base = new ArrayList<>();
         for (Proxy p : allProxies) {
             if (!matchesBaseFilters(p, q)) continue;
             if (aliveOnly && !isAlive(p)) continue;
-            filtered.add(p);
+            base.add(p);
+        }
+        filtered.clear();
+        if (qualityLimit > 0) {
+            // 优质节点：在全部基础筛选结果中只取已通过真实测速的可用节点，按延迟升序（同延迟评分高、支持 HTTPS 优先）
+            List<Proxy> qualified = new ArrayList<>();
+            for (Proxy p : base) {
+                if (isAlive(p)) qualified.add(p);
+            }
+            Collections.sort(qualified, new Comparator<Proxy>() {
+                @Override
+                public int compare(Proxy a, Proxy b) {
+                    int c = Long.compare(latencyMsOf(a), latencyMsOf(b));
+                    if (c != 0) return c;
+                    c = Integer.compare(b.score, a.score);
+                    if (c != 0) return c;
+                    if (a.https != b.https) return a.https ? -1 : 1;
+                    return a.proxy.compareTo(b.proxy);
+                }
+            });
+            int take = Math.min(qualityLimit, qualified.size());
+            filtered.addAll(qualified.subList(0, take));
+        } else {
+            filtered.addAll(base);
         }
         adapter.notifyDataSetChanged();
         boolean empty = filtered.isEmpty();
@@ -619,9 +696,33 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         if (empty) {
             emptyView.setAlpha(1f);
         }
-        tvResult.setText("共 " + formatCount(filtered.size()) + " 条"
-                + (filtered.size() == allProxies.size() ? "" : " / " + formatCount(allProxies.size())));
+        if (qualityLimit > 0) {
+            tvResult.setText("优质 Top " + qualityLimit + "：共 " + formatCount(filtered.size()) + " 条"
+                    + (filtered.size() < qualityLimit ? "（可用不足）" : ""));
+        } else {
+            tvResult.setText("共 " + formatCount(filtered.size()) + " 条"
+                    + (filtered.size() == allProxies.size() ? "" : " / " + formatCount(allProxies.size())));
+        }
         refreshChipStates();
+    }
+
+    /** 解析「延迟 123 ms」中的真实延迟数值；不是可用测速结果时返回 Long.MAX_VALUE。 */
+    long latencyMsOf(Proxy p) {
+        String r = testResults.get(p.proxy);
+        if (r == null || !r.startsWith("延迟")) return Long.MAX_VALUE;
+        long val = 0;
+        boolean found = false;
+        for (int i = 0; i < r.length(); i++) {
+            char c = r.charAt(i);
+            if (c >= '0' && c <= '9') {
+                found = true;
+                val = val * 10 + (c - '0');
+                if (val > 1_000_000) break;
+            } else if (found) {
+                break;
+            }
+        }
+        return found ? val : Long.MAX_VALUE;
     }
 
     private List<Proxy> collectBaseFiltered() {
@@ -641,6 +742,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         chipHttps.setSelected(httpsOnly);
         chipFav.setSelected(favOnly);
         chipAlive.setSelected(aliveOnly);
+        chipQuality.setSelected(qualityLimit > 0);
+        chipQuality.setText(qualityLimit > 0 ? "优质 Top " + qualityLimit : getString(R.string.quality_filter));
         chipCountry.setSelected(countryFilter != null);
         chipCountry.setText(countryFilter == null ? "国家/地区" : "国家：" + CountryNames.zh(countryFilter));
         cardHttp.setSelected("http".equals(protocolFilter));
@@ -656,6 +759,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         httpsOnly = false;
         favOnly = false;
         aliveOnly = false;
+        qualityLimit = 0;
+        pendingQualityLimit = 0;
         etSearch.setText("");
         hideKeyboard();
         if (dataReady) applyFilters();
@@ -681,6 +786,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             cancelBulkTest(true);
             return;
         }
+        pendingQualityLimit = 0;
         final List<Proxy> targets = collectBaseFiltered();
         if (targets.isEmpty()) {
             toast("当前筛选结果为空，没有可检测的节点");
@@ -691,12 +797,13 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             return;
         }
         new MaterialAlertDialogBuilder(this)
-                .setTitle("批量测活")
-                .setMessage("将通过真实代理协议逐一请求 204 检测地址：完整执行 TCP 连接、协议握手和 HTTP 请求"
-                        + "（单个最长 5 秒），只有真正返回 HTTP 200/204 才标记为可用。当前筛选出 "
-                        + formatCount(targets.size()) + " 个节点，节点较多时耗时较长，"
-                        + "期间可再次点击「测活」停止。\n\n"
-                        + "延迟为完整代理链路耗时（含握手与首包响应），不再是 TCP 端口延迟。")
+                .setTitle("批量测活（HTTPS 真实链路）")
+                .setMessage("将逐一执行完整 HTTPS 端到端检测：连接代理 → 协议握手 → CONNECT/隧道到目标 443 → "
+                        + "目标 TLS 握手 → 请求 204 探测地址并校验 HTTP 200/204（单个最长 3 秒）。"
+                        + "HTTP 代理必须支持 CONNECT HTTPS 隧道，只支持普通 HTTP 的代理会显示不可用及原因。\n\n"
+                        + "只有整条 HTTPS 链路成功才标记可用；延迟为真实端到端耗时（含代理握手、CONNECT、TLS 握手与首包响应），"
+                        + "不再是 TCP 端口延迟。当前筛选出 " + formatCount(targets.size()) + " 个节点，节点较多时耗时较长，"
+                        + "期间可再次点击「测活」停止。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("开始测活", (d, w) -> startBulkTest(targets))
                 .show();
@@ -749,7 +856,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             return;
         }
         chipTestAll.setText("停止 " + formatCount(done) + "/" + formatCount(batchTotal));
-        if (aliveOnly) applyFilters();
+        if (aliveOnly || qualityLimit > 0) applyFilters();
         else adapter.notifyDataSetChanged();
     }
 
@@ -759,16 +866,28 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         batchActive = false;
         chipTestAll.setSelected(false);
         chipTestAll.setText(R.string.bulk_test);
-        if (aliveOnly) applyFilters();
+        int pendingLimit = pendingQualityLimit;
+        pendingQualityLimit = 0;
+        if (pendingLimit > 0) {
+            // 由「优质节点·数量」发起的测速：完成后自动按真实延迟从低到高保留指定数量
+            qualityLimit = pendingLimit;
+            applyFilters();
+            if (rvProxies != null) rvProxies.scrollToPosition(0);
+            toast("HTTPS 真实测速完成：可用 " + formatCount(batchAlive) + " 个；已筛选出优质 Top "
+                    + pendingLimit + "（实际 " + formatCount(filtered.size()) + " 个）");
+            return;
+        }
+        if (aliveOnly || qualityLimit > 0) applyFilters();
         else adapter.notifyDataSetChanged();
-        toast("真实测速完成：可用 " + formatCount(batchAlive) + " / " + formatCount(batchTotal)
-                + " 个（已通过代理协议请求验证）");
+        toast("HTTPS 真实测速完成：可用 " + formatCount(batchAlive) + " / " + formatCount(batchTotal)
+                + " 个（已通过完整 HTTPS 代理链路验证）");
     }
 
     private void cancelBulkTest(boolean notifyUser) {
         if (!batchRunning && !batchActive) return;
         batchActive = false;
         batchRunning = false;
+        pendingQualityLimit = 0;
         batchGeneration++;
         clearTestingPlaceholders();
         chipTestAll.setSelected(false);
@@ -794,10 +913,137 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         testResults.clear();
         testingNow.clear();
         aliveOnly = false;
+        qualityLimit = 0;
+        pendingQualityLimit = 0;
         if (chipTestAll != null) {
             chipTestAll.setSelected(false);
             chipTestAll.setText(R.string.bulk_test);
         }
+        if (chipQuality != null) {
+            chipQuality.setSelected(false);
+            chipQuality.setText(R.string.quality_filter);
+        }
+    }
+
+    // ---------- 优质节点筛选（数量：25 / 50 / 100 / 自定义） ----------
+
+    private void showQualityDialog() {
+        if (!dataReady) return;
+        if (batchRunning) {
+            toast("正在测速，请等待完成或先点击「测活」停止后再筛选优质节点");
+            return;
+        }
+        final CharSequence[] items = {"Top 25 个优质节点", "Top 50 个优质节点", "Top 100 个优质节点", "自定义数量…"};
+        MaterialAlertDialogBuilder b = new MaterialAlertDialogBuilder(this)
+                .setTitle("筛选优质节点 · 数量")
+                .setSingleChoiceItems(items, -1, (dialog, which) -> {
+                    dialog.dismiss();
+                    if (which == 0) applyQualityLimit(25);
+                    else if (which == 1) applyQualityLimit(50);
+                    else if (which == 2) applyQualityLimit(100);
+                    else showQualityCustomDialog();
+                })
+                .setNegativeButton("取消", null);
+        if (qualityLimit > 0) {
+            b.setNeutralButton("取消优质筛选", (d, w) -> {
+                qualityLimit = 0;
+                pendingQualityLimit = 0;
+                applyFilters();
+                toast("已取消优质节点筛选");
+            });
+        }
+        b.show();
+    }
+
+    private void showQualityCustomDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(8), dp(24), 0);
+        TextView tip = new TextView(this);
+        tip.setText("按真实 HTTPS 测速延迟从低到高排序（同延迟时评分高、支持 HTTPS 优先）。\n输入需要保留的优质节点数量（1–"
+                + MAX_QUALITY_LIMIT + "）：");
+        tip.setTextSize(13);
+        tip.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+        box.addView(tip);
+        final EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_NUMBER);
+        et.setHint("例如 30");
+        et.setText(qualityLimit > 0 ? String.valueOf(qualityLimit) : "30");
+        et.setSelectAllOnFocus(true);
+        box.addView(et);
+        final AlertDialog customDialog = new MaterialAlertDialogBuilder(this)
+                .setTitle("自定义优质节点数量")
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确定", null)
+                .create();
+        customDialog.setOnShowListener(d -> customDialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    int n;
+                    try {
+                        n = Integer.parseInt(et.getText().toString().trim());
+                    } catch (Exception e) {
+                        toast("请输入 1–" + MAX_QUALITY_LIMIT + " 的整数");
+                        return;
+                    }
+                    if (n < 1 || n > MAX_QUALITY_LIMIT) {
+                        toast("请输入 1–" + MAX_QUALITY_LIMIT + " 的整数");
+                        return;
+                    }
+                    customDialog.dismiss();
+                    applyQualityLimit(n);
+                }));
+        customDialog.show();
+    }
+
+    /** 应用优质节点数量筛选；若当前基础筛选范围内已测可用节点不足，则询问是否立即真实测速后自动筛选。 */
+    void applyQualityLimit(final int limit) {
+        if (!dataReady) return;
+        if (batchRunning) {
+            toast("正在测速，请等待完成或先停止后再筛选");
+            return;
+        }
+        final List<Proxy> targets = collectBaseFiltered();
+        int available = 0;
+        for (Proxy p : targets) {
+            if (isAlive(p)) available++;
+        }
+        if (available >= limit) {
+            pendingQualityLimit = 0;
+            qualityLimit = limit;
+            applyFilters();
+            if (rvProxies != null) rvProxies.scrollToPosition(0);
+            toast("已筛选出延迟最低的 " + formatCount(filtered.size()) + " 个优质节点");
+            return;
+        }
+        if (targets.isEmpty()) {
+            toast("当前筛选结果为空，没有可筛选的节点");
+            return;
+        }
+        String msg = "当前筛选范围共 " + formatCount(targets.size()) + " 个节点，已通过真实测速可用的有 "
+                + formatCount(available) + " 个，不足目标 Top " + limit + "。\n\n"
+                + "是否立即对当前筛选列表进行真实 HTTPS 端到端测速？测速完成后会自动按真实延迟从低到高保留 "
+                + limit + " 个优质节点（HTTP 代理需支持 CONNECT HTTPS）。";
+        MaterialAlertDialogBuilder b = new MaterialAlertDialogBuilder(this)
+                .setTitle("测速结果不足")
+                .setMessage(msg)
+                .setPositiveButton("立即测速并筛选", (d, w) -> {
+                    pendingQualityLimit = limit;
+                    startBulkTest(targets);
+                    toast("开始真实 HTTPS 测速，完成后自动筛选优质 Top " + limit);
+                });
+        if (available > 0) {
+            b.setNegativeButton("仅用现有 " + formatCount(available) + " 个", (d, w) -> {
+                pendingQualityLimit = 0;
+                qualityLimit = limit;
+                applyFilters();
+                if (rvProxies != null) rvProxies.scrollToPosition(0);
+                toast("已按现有可用节点筛选（不足 " + limit + " 个）");
+            });
+        } else {
+            b.setNegativeButton("取消", null);
+        }
+        b.show();
     }
 
     // ---------- 复制 / 导出 ----------
@@ -858,6 +1104,319 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
                 });
             }
         });
+    }
+
+    // ---------- 一键订阅（Clash Meta / sing-box / NekoBox 通用） ----------
+
+    private void registerSubscriptionReceiver() {
+        if (subscriptionReceiverRegistered) return;
+        ContextCompat.registerReceiver(this, subscriptionStateReceiver,
+                new IntentFilter(SubscriptionService.ACTION_STATE), ContextCompat.RECEIVER_NOT_EXPORTED);
+        subscriptionReceiverRegistered = true;
+    }
+
+    private void startSubscriptionFlow() {
+        if (!dataReady) return;
+        if (filtered.isEmpty()) {
+            toast("当前没有可生成订阅的节点，请调整筛选条件");
+            return;
+        }
+        final List<Proxy> nodes = new ArrayList<>(filtered);
+        if (nodes.size() > 500) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("订阅节点较多")
+                    .setMessage("当前列表共有 " + formatCount(nodes.size()) + " 个节点，全部写入订阅会比较大，导入其他客户端也较慢。"
+                            + "建议先用「优质节点·数量」筛选出 Top 25 / 50 / 100 个真实可用且延迟低的节点再生成订阅。\n\n"
+                            + "仍要按当前全部 " + formatCount(nodes.size()) + " 个节点生成订阅吗？")
+                    .setNegativeButton("先去筛选", (d, w) -> showQualityDialog())
+                    .setPositiveButton("继续生成", (d, w) -> publishAndStartSubscription(nodes))
+                    .show();
+            return;
+        }
+        publishAndStartSubscription(nodes);
+    }
+
+    private void publishAndStartSubscription(final List<Proxy> nodes) {
+        lastSubscriptionNodes.clear();
+        lastSubscriptionNodes.addAll(nodes);
+        btnSubscribe.setEnabled(false);
+        ioExecutor.execute(() -> {
+            try {
+                SubscriptionService.publish(getApplicationContext(), nodes);
+                mainHandler.post(() -> {
+                    btnSubscribe.setEnabled(true);
+                    if (isFinishing() || isDestroyed()) return;
+                    if (SubscriptionService.isRunning() && SubscriptionService.currentPort() > 0) {
+                        showSubscriptionDialog();
+                    } else {
+                        pendingShowSubscriptionDialog = true;
+                        try {
+                            Intent i = new Intent(this, SubscriptionService.class)
+                                    .setAction(SubscriptionService.ACTION_START);
+                            ContextCompat.startForegroundService(this, i);
+                            toast("正在启动订阅服务并生成链接…");
+                        } catch (Exception e) {
+                            pendingShowSubscriptionDialog = false;
+                            toast("无法启动订阅服务：" + e.getMessage());
+                        }
+                    }
+                });
+            } catch (Throwable t) {
+                mainHandler.post(() -> {
+                    btnSubscribe.setEnabled(true);
+                    toast("生成订阅失败：" + (t.getMessage() == null ? "未知错误" : t.getMessage()));
+                });
+            }
+        });
+    }
+
+    private void showSubscriptionDialog() {
+        final int port = SubscriptionService.currentPort();
+        if (port <= 0) {
+            toast("订阅服务尚未就绪，请稍候重试");
+            return;
+        }
+        final String token = SubscriptionService.token(this);
+        final String baseLocal = "http://127.0.0.1:" + port + "/sub/" + token;
+        String lanIp = findLanIp();
+        final String baseLan = lanIp == null ? null : "http://" + lanIp + ":" + port + "/sub/" + token;
+
+        final List<Proxy> nodes = new ArrayList<>(lastSubscriptionNodes);
+        final int total = nodes.size();
+        final int clashCount = SubscriptionBuilder.clashCompatibleCount(nodes);
+        final int clashSkipped = total - clashCount;
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(8), dp(20), dp(8));
+
+        TextView summary = new TextView(this);
+        String summaryText = "已发布 " + formatCount(total) + " 个节点到本地订阅服务\n"
+                + "Clash Meta / Mihomo：兼容 " + formatCount(clashCount) + " 个"
+                + (clashSkipped > 0 ? "（自动跳过 Clash 不支持的 SOCKS4 节点 " + formatCount(clashSkipped) + " 个）" : "") + "\n"
+                + "sing-box / NekoBox 通用：全部 " + formatCount(total) + " 个";
+        if (clashCount == 0) {
+            summaryText += "\n注意：当前节点全部为 SOCKS4，Clash 不兼容，请改用 sing-box 或通用链接。";
+        }
+        summary.setText(summaryText);
+        summary.setTextSize(13);
+        summary.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+        summary.setLineSpacing(dp(2), 1f);
+        root.addView(summary);
+
+        TextView tip = new TextView(this);
+        tip.setText("同一手机的其他客户端导入 → 用「本机」127.0.0.1 地址；\n"
+                + "其他设备导入（需连同一个 Wi-Fi）→ 用「局域网」地址。"
+                + (lanIp == null ? "\n当前未检测到局域网 IPv4 地址（可能未连接 Wi-Fi），仅本机地址可用，也可用底部按钮导出文件。" : "")
+                + "\n链接仅在订阅服务运行期间有效（通知栏显示「订阅服务运行中」），导入完成后请点「停止订阅」或通知栏停止；停止订阅不会影响已启用的 VPN 代理。");
+        tip.setTextSize(11.5f);
+        tip.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+        tip.setLineSpacing(dp(2), 1f);
+        LinearLayout.LayoutParams tipLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tipLp.topMargin = dp(8);
+        root.addView(tip, tipLp);
+
+        addSubscriptionSection(root, "Clash Meta / Mihomo 订阅",
+                "导入 Clash Meta、Clash Verge、Mihomo 等客户端（HTTP / HTTPS / SOCKS5，SOCKS4 自动跳过）：",
+                baseLocal + "/clash", baseLan == null ? null : baseLan + "/clash");
+        addSubscriptionSection(root, "sing-box 配置",
+                "导入 sing-box 客户端（HTTP / HTTPS / SOCKS4 / SOCKS5 全协议支持）：",
+                baseLocal + "/singbox", baseLan == null ? null : baseLan + "/singbox");
+        addSubscriptionSection(root, "NekoBox / 通用 Base64 订阅",
+                "分享链接列表整体 Base64，适配 NekoBox、v2rayN 等客户端（全协议支持）：",
+                baseLocal + "/links", baseLan == null ? null : baseLan + "/links");
+
+        View divider = new View(this);
+        divider.setBackgroundColor(Color.parseColor("#EEF2F7"));
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        divLp.topMargin = dp(10);
+        divLp.bottomMargin = dp(8);
+        root.addView(divider, divLp);
+
+        LinearLayout exportRow = new LinearLayout(this);
+        exportRow.setOrientation(LinearLayout.HORIZONTAL);
+        exportRow.addView(makeDialogAction("导出 Clash 文件", v -> shareSubscriptionFile("clash")));
+        exportRow.addView(makeDialogAction("导出 sing-box 文件", v -> shareSubscriptionFile("singbox")));
+        root.addView(exportRow);
+
+        scroll.addView(root);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("订阅链接 · 导入其他客户端")
+                .setView(scroll)
+                .setNeutralButton("停止订阅", (d, w) -> stopSubscriptionService())
+                .setPositiveButton("关闭", null)
+                .show();
+    }
+
+    private void addSubscriptionSection(LinearLayout parent, String title, String desc,
+                                        String localUrl, String lanUrl) {
+        View divider = new View(this);
+        divider.setBackgroundColor(Color.parseColor("#EEF2F7"));
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        divLp.topMargin = dp(12);
+        divLp.bottomMargin = dp(8);
+        parent.addView(divider, divLp);
+
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(14);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+        parent.addView(t);
+
+        TextView d = new TextView(this);
+        d.setText(desc);
+        d.setTextSize(11.5f);
+        d.setTextColor(ContextCompat.getColor(this, R.color.text_muted));
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        dLp.topMargin = dp(2);
+        parent.addView(d, dLp);
+
+        addSubscriptionUrlRow(parent, "本机", localUrl);
+        if (lanUrl != null) addSubscriptionUrlRow(parent, "局域网", lanUrl);
+    }
+
+    private void addSubscriptionUrlRow(LinearLayout parent, String label, final String urlText) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = dp(5);
+        row.setLayoutParams(rowLp);
+
+        TextView tag = new TextView(this);
+        tag.setText(label);
+        tag.setTextSize(11);
+        tag.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+        tag.setMinWidth(dp(44));
+        row.addView(tag);
+
+        TextView url = new TextView(this);
+        url.setText(urlText);
+        url.setTextSize(11);
+        url.setTypeface(Typeface.MONOSPACE);
+        url.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+        url.setTextIsSelectable(true);
+        LinearLayout.LayoutParams urlLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        urlLp.setMargins(0, 0, dp(8), 0);
+        row.addView(url, urlLp);
+
+        TextView copy = makeDialogAction("复制", v -> copyToClipboard(urlText, "已复制订阅链接"));
+        row.addView(copy);
+        parent.addView(row);
+    }
+
+    private TextView makeDialogAction(String text, View.OnClickListener listener) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(12);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTextColor(ContextCompat.getColor(this, R.color.primary));
+        tv.setBackgroundResource(R.drawable.bg_small_btn);
+        tv.setPadding(dp(11), dp(6), dp(11), dp(6));
+        tv.setClickable(true);
+        tv.setFocusable(true);
+        tv.setOnClickListener(listener);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, dp(8), 0);
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    private void stopSubscriptionService() {
+        try {
+            Intent i = new Intent(this, SubscriptionService.class)
+                    .setAction(SubscriptionService.ACTION_STOP);
+            startService(i);
+            toast("已停止订阅服务");
+        } catch (Exception e) {
+            toast("停止订阅服务失败：" + e.getMessage());
+        }
+    }
+
+    private void shareSubscriptionFile(final String format) {
+        final boolean clash = "clash".equals(format);
+        ioExecutor.execute(() -> {
+            try {
+                File dir = new File(getCacheDir(), "export");
+                if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建导出目录");
+                File src = new File(SubscriptionService.contentDir(this),
+                        clash ? LocalSubscriptionServer.FILE_CLASH : LocalSubscriptionServer.FILE_SINGBOX);
+                if (!src.isFile()) throw new IOException("订阅文件尚未生成");
+                File out = new File(dir, clash ? "free-proxy-zh-clash.yaml" : "free-proxy-zh-singbox.json");
+                try (InputStream in = new java.io.FileInputStream(src);
+                     FileOutputStream os = new FileOutputStream(out)) {
+                    byte[] buf = new byte[16 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) != -1) os.write(buf, 0, n);
+                }
+                Uri uri = FileProvider.getUriForFile(getApplicationContext(),
+                        getPackageName() + ".files", out);
+                mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType(clash ? "text/plain" : "application/json");
+                    send.putExtra(Intent.EXTRA_STREAM, uri);
+                    send.putExtra(Intent.EXTRA_SUBJECT,
+                            clash ? "Clash Meta 订阅（" + lastSubscriptionNodes.size() + " 个节点）"
+                                    : "sing-box 订阅（" + lastSubscriptionNodes.size() + " 个节点）");
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    try {
+                        startActivity(Intent.createChooser(send, clash ? "导出 Clash 订阅文件" : "导出 sing-box 订阅文件"));
+                    } catch (Exception e) {
+                        toast("没有可用于导出的应用");
+                    }
+                });
+            } catch (Exception e) {
+                mainHandler.post(() -> toast("导出订阅失败：" + e.getMessage()));
+            }
+        });
+    }
+
+    /** 获取当前 Wi-Fi / 局域网 IPv4 地址（无可用地址返回 null）。 */
+    private String findLanIp() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                Network n = cm.getActiveNetwork();
+                if (n != null) {
+                    LinkProperties lp = cm.getLinkProperties(n);
+                    if (lp != null) {
+                        for (LinkAddress la : lp.getLinkAddresses()) {
+                            InetAddress a = la.getAddress();
+                            if (a instanceof Inet4Address && !a.isLoopbackAddress() && a.isSiteLocalAddress()) {
+                                return a.getHostAddress();
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Enumeration<NetworkInterface> ifs = NetworkInterface.getNetworkInterfaces();
+            while (ifs != null && ifs.hasMoreElements()) {
+                NetworkInterface ni = ifs.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                Enumeration<InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress a = addrs.nextElement();
+                    if (a instanceof Inet4Address && !a.isLoopbackAddress() && a.isSiteLocalAddress()) {
+                        return a.getHostAddress();
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     // ---------- 软件自身更新 ----------
@@ -992,7 +1551,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(30000);
                 conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.2 (Android)");
+                conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.3 (Android)");
                 conn.setRequestProperty("Accept", "application/vnd.android.package-archive,*/*");
                 conn.setRequestProperty("Cache-Control", "no-cache");
                 int code = conn.getResponseCode();
@@ -1230,11 +1789,16 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         String msg = "版本：" + version + "（简体中文版）\n\n"
                 + "节点数据：每 5 分钟自动从原仓库 proxifly/free-proxy-list 拉取最新节点并中文化显示；"
                 + "切回应用时若距上次同步超过 5 分钟会立即同步。\n"
-                + "真实测速：点击单条「检测」或「测活」，会完整走一遍代理协议（HTTP 绝对 URI / HTTPS 代理 TLS / "
-                + "SOCKS4 / SOCKS5）并通过代理请求 204 检测地址，校验 HTTP 200/204 后才算可用，"
-                + "延迟为真实代理链路耗时。\n"
-                + "全局代理：点击节点右侧「启用代理」并经系统 VPN 授权后，由 mihomo 1.19.35（Clash Meta 内核）"
-                + "接管全局流量；状态栏常驻「已锁定」通知，可在应用内或通知中停止/切换节点。\n"
+                + "真实测速：点击单条「检测」或「测活」，会执行完整 HTTPS 端到端检测——连接代理 → 协议握手"
+                + "（HTTP 代理 CONNECT 443 / HTTPS 代理先 TLS 再 CONNECT / SOCKS4 / SOCKS5）→ 与目标站点完成 TLS 握手"
+                + "→ 请求 204 并校验 HTTP 200/204；HTTP 代理必须支持 CONNECT HTTPS 隧道。延迟为含握手、隧道、TLS 与首包的真实耗时。\n"
+                + "优质节点：点击「优质节点·数量」可按真实测速延迟从低到高筛选 Top 25 / 50 / 100 或自定义数量；"
+                + "可用结果不足时可直接对当前列表发起真实测速并自动筛选。\n"
+                + "一键订阅：点击「订阅」把当前筛选结果发布为本地订阅链接，支持 Clash Meta / Mihomo（YAML）、"
+                + "sing-box（JSON）与 NekoBox / 通用 Base64 链接，也可导出文件分享；链接仅在订阅服务运行期间有效，导入后可停止。\n"
+                + "全局代理：点击节点右侧「启用代理」，按引导授予通知权限、忽略电池优化（后台运行）与系统 VPN 授权后，"
+                + "由内置 mihomo 1.19.35（Clash Meta 内核）接管全局流量，通知栏常驻「已锁定」；"
+                + "活动节点按钮会变成红色「取消代理」，直接点击即可立即断开，顶部状态条与通知栏也可直接取消，无需二次确认。\n"
                 + "软件更新：自动检查本仓库 ETQWFD/free-proxy-list-zh 的 version.json，"
                 + "发现新版本后自动下载 APK 并调起系统安装替换。\n\n"
                 + "当前数据：" + sourceLabel() + " · " + formatTime(dataTimestamp) + "\n"
@@ -1278,7 +1842,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             if (active != null) {
                 String label = ProxyVpnService.activeProxyLabel(this);
                 tvVpnStatus.setText("已锁定 · 全局代理运行中"
-                        + (label.isEmpty() ? "" : " · " + label) + "（点击停止）");
+                        + (label.isEmpty() ? "" : " · " + label) + "（点击取消代理）");
                 tvVpnStatus.setVisibility(View.VISIBLE);
             } else {
                 tvVpnStatus.setVisibility(View.GONE);
@@ -1300,8 +1864,9 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
 
     @Override
     public void onEnableProxy(Proxy p) {
+        // 当前活动节点：直接取消该节点的代理，不再弹二次确认框
         if (ProxyVpnService.isRunning() && p.proxy.equals(ProxyVpnService.activeProxyKey(this))) {
-            confirmStopProxy();
+            stopVpnService();
             return;
         }
         pendingProxyForVpn = p;
@@ -1324,7 +1889,39 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         requestVpnPermissionAndStart(p);
     }
 
+    /**
+     * 启用代理前的特殊权限引导：先申请关闭电池优化（后台保活，整个安装只主动询问一次，拒绝也会继续），
+     * 再申请系统 VPN 授权；通知权限在 onEnableProxy 里先处理。
+     */
     private void requestVpnPermissionAndStart(Proxy p) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !isIgnoringBatteryOptimizations()) {
+            SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+            if (!sp.getBoolean(KEY_BATTERY_ASKED, false)) {
+                sp.edit().putBoolean(KEY_BATTERY_ASKED, true).apply();
+                try {
+                    Intent bi = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:" + getPackageName()));
+                    if (bi.resolveActivity(getPackageManager()) != null) {
+                        startActivityForResult(bi, REQUEST_BATTERY_OPTIMIZATION);
+                        return;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        proceedToVpnPermission(p);
+    }
+
+    private boolean isIgnoringBatteryOptimizations() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private void proceedToVpnPermission(Proxy p) {
         Intent prepare;
         try {
             prepare = VpnService.prepare(this);
@@ -1390,17 +1987,6 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         }
     }
 
-    private void confirmStopProxy() {
-        String label = ProxyVpnService.activeProxyLabel(this);
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("停止全局代理")
-                .setMessage("当前已锁定节点：" + (label.isEmpty() ? "未知" : label)
-                        + "\n\n停止后系统 VPN 将断开，所有应用恢复直连网络。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton(R.string.stop_proxy, (d, w) -> stopVpnService())
-                .show();
-    }
-
     private void stopVpnService() {
         pendingProxyForVpn = null;
         pendingVpnProxyKey = null;
@@ -1408,15 +1994,27 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             Intent i = new Intent(this, ProxyVpnService.class)
                     .setAction(ProxyVpnService.ACTION_STOP);
             startService(i);
-            toast("正在停止代理…");
+            toast("正在取消该节点的代理…");
         } catch (Exception e) {
-            toast("停止代理失败：" + e.getMessage());
+            toast("取消代理失败：" + e.getMessage());
         }
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_BATTERY_OPTIMIZATION) {
+            if (resultCode != RESULT_OK && !isIgnoringBatteryOptimizations()) {
+                toast("未关闭电池优化，代理仍可使用，但后台长时间运行可能被系统限制");
+            }
+            Proxy target = pendingProxyForVpn;
+            if (target != null) proceedToVpnPermission(target);
+            else {
+                pendingVpnProxyKey = null;
+                refreshVpnState();
+            }
+            return;
+        }
         if (requestCode != REQUEST_VPN_PERMISSION) return;
         Proxy target = pendingProxyForVpn;
         if (resultCode == RESULT_OK && target != null) {
@@ -1533,6 +2131,13 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             } catch (Exception ignored) {
             }
             vpnReceiverRegistered = false;
+        }
+        if (subscriptionReceiverRegistered) {
+            try {
+                unregisterReceiver(subscriptionStateReceiver);
+            } catch (Exception ignored) {
+            }
+            subscriptionReceiverRegistered = false;
         }
         dismissDownloadDialog();
         mainHandler.removeCallbacksAndMessages(null);

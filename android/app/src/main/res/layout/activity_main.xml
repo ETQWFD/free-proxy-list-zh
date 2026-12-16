@@ -337,6 +337,11 @@
                     android:id="@+id/chipTestAll"
                     style="@style/ProxyChipStyle"
                     android:text="@string/bulk_test" />
+
+                <TextView
+                    android:id="@+id/chipQuality"
+                    style="@style/ProxyChipStyle"
+                    android:text="@string/quality_filter" />
             </LinearLayout>
         </HorizontalScrollView>
 
@@ -356,6 +361,11 @@
                 android:text="共 0 条"
                 android:textColor="@color/text_muted"
                 android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/btnSubscribe"
+                style="@style/ActionTextStyle"
+                android:text="@string/subscribe" />
 
             <TextView
                 android:id="@+id/btnCopyList"

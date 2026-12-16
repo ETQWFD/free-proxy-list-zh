@@ -21,8 +21,11 @@
     <string name="fav">收藏</string>
     <string name="fav_done">已收藏</string>
     <string name="enable_proxy">启用代理</string>
+    <string name="cancel_proxy">取消代理</string>
     <string name="proxy_enabled">已启用</string>
     <string name="proxy_connecting">连接中…</string>
     <string name="stop_proxy">停止代理</string>
-    <string name="vpn_locked_banner">已锁定 · 全局代理运行中，点击停止</string>
+    <string name="vpn_locked_banner">已锁定 · 全局代理运行中，点击取消代理</string>
+    <string name="quality_filter">优质节点·数量</string>
+    <string name="subscribe">订阅</string>
 </resources>

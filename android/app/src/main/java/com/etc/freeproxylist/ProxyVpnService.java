@@ -425,7 +425,7 @@ public class ProxyVpnService extends VpnService {
             if (info.versionName != null) return info.versionName;
         } catch (Exception ignored) {
         }
-        return "1.2.0";
+        return "1.3.0";
     }
 
     private static String safe(String value) {

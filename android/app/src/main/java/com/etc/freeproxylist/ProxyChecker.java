@@ -11,24 +11,26 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import javax.net.ssl.SSLSocket;
 
 
 /**
- * 真实代理链路检测器。
+ * 真实代理链路检测器（HTTPS 端到端）。
  *
- * 与旧版的 TCP 端口连通性探测不同，这里会完整走一遍代理协议：
- * 连接代理 → 协议握手（HTTP 绝对 URI / HTTPS 代理 TLS / SOCKS4 / SOCKS5）
- * → 通过代理请求一个返回 204 的探测地址 → 校验返回状态码。
- * 只有拿到合法 HTTP 200/204 响应才算可用，耗时包含建连、握手和首包响应，
- * 因此测出的延迟是真正的代理链路延迟，而不是本机到代理端口的 TCP 握手时间。
+ * 完整模拟手机通过代理访问 HTTPS 网站的真实流程：
+ * 连接代理 → 协议握手（HTTP 代理发送 CONNECT host:443；HTTPS 代理先与代理做 TLS 再 CONNECT；
+ * SOCKS4/SOCKS5 建立到目标 443 的隧道）→ 通过隧道与目标站点完成 TLS 握手
+ * → 请求返回 204 的探测地址 → 校验返回 HTTP 200/204。
+ * 只有整条 HTTPS 链路成功才算可用；耗时包含建连、代理握手、CONNECT 隧道、
+ * 目标 TLS 握手和首包响应，因此延迟是真实的端到端延迟，而不是 TCP 端口握手时间。
  */
 public final class ProxyChecker {
 
-    /** Cloudflare 的 204 探测地址（全球可达，返回空响应体）。 */
+    /** Cloudflare 的 204 探测地址（用于验证目标 443 的 HTTPS 访问）。 */
     static final String PRIMARY_TARGET = "cp.cloudflare.com";
     /** 备用探测地址，仅在主地址经代理返回异常状态码时重试。 */
     static final String FALLBACK_TARGET = "connectivitycheck.gstatic.com";
-    static final int TARGET_PORT = 80;
+    static final int TARGET_PORT = 443;
     static final String TARGET_PATH = "/generate_204";
 
     private static final int MAX_LINE = 512;
@@ -93,40 +95,51 @@ public final class ProxyChecker {
                                   int timeoutMs, long startNs, long budgetNs) throws Exception {
         int connectTimeout = remainingMs(startNs, budgetNs, timeoutMs);
         Socket raw = new Socket();
-        Socket channel = null;
+        Socket proxyChannel = null;
+        SSLSocket targetTls = null;
         try {
             raw.connect(new InetSocketAddress(ip, port), connectTimeout);
             raw.setSoTimeout(connectTimeout);
             raw.setTcpNoDelay(true);
-            channel = raw;
-            boolean absoluteUri = false;
+            proxyChannel = raw;
             if ("https".equals(proto)) {
-                channel = TlsHelper.wrap(raw, ip, port, remainingMs(startNs, budgetNs, timeoutMs));
-                absoluteUri = true;
-            } else if ("http".equals(proto)) {
-                absoluteUri = true;
+                try {
+                    proxyChannel = TlsHelper.wrap(raw, ip, port, remainingMs(startNs, budgetNs, timeoutMs));
+                } catch (IOException e) {
+                    throw new CheckFailure("HTTPS 代理 TLS 握手失败", false);
+                }
+                proxyChannel.setSoTimeout(remainingMs(startNs, budgetNs, timeoutMs));
             }
-            channel.setSoTimeout(remainingMs(startNs, budgetNs, timeoutMs));
-            if ("socks5".equals(proto)) {
-                socks5Handshake(channel, targetHost, TARGET_PORT);
-            } else if ("socks4".equals(proto)) {
-                socks4Handshake(channel, targetHost, TARGET_PORT);
+            if ("http".equals(proto) || "https".equals(proto)) {
+                httpConnect(proxyChannel, targetHost, TARGET_PORT);
+            } else if ("socks5".equals(proto)) {
+                socks5Handshake(proxyChannel, targetHost, TARGET_PORT);
+            } else {
+                socks4Handshake(proxyChannel, targetHost, TARGET_PORT);
             }
-            channel.setSoTimeout(remainingMs(startNs, budgetNs, timeoutMs));
-            httpCheck(channel, targetHost, absoluteUri);
+            proxyChannel.setSoTimeout(remainingMs(startNs, budgetNs, timeoutMs));
+            try {
+                targetTls = TlsHelper.wrap(proxyChannel, targetHost, TARGET_PORT,
+                        remainingMs(startNs, budgetNs, timeoutMs));
+            } catch (IOException e) {
+                throw new CheckFailure("目标 HTTPS 握手失败", false);
+            }
+            targetTls.setSoTimeout(remainingMs(startNs, budgetNs, timeoutMs));
+            httpsOriginCheck(targetTls, targetHost);
         } catch (SocketTimeoutException e) {
             throw new CheckFailure("超时", false);
         } finally {
-            if (channel != null && channel != raw) {
-                try {
-                    channel.close();
-                } catch (IOException ignored) {
-                }
-            }
-            try {
-                raw.close();
-            } catch (IOException ignored) {
-            }
+            closeQuietly(targetTls);
+            if (proxyChannel != null && proxyChannel != raw) closeQuietly(proxyChannel);
+            closeQuietly(raw);
+        }
+    }
+
+    private static void closeQuietly(Socket s) {
+        if (s == null) return;
+        try {
+            s.close();
+        } catch (IOException ignored) {
         }
     }
 
@@ -137,35 +150,67 @@ public final class ProxyChecker {
         return (int) Math.min(Integer.MAX_VALUE, Math.max(50L, remain));
     }
 
-    private static void httpCheck(Socket channel, String targetHost, boolean absoluteUri) throws Exception {
-        String uri = absoluteUri ? "http://" + targetHost + TARGET_PATH : TARGET_PATH;
-        String request = "GET " + uri + " HTTP/1.1\r\n"
-                + "Host: " + targetHost + "\r\n"
-                + "User-Agent: FreeProxyListZh/1.2 (Android; real-check)\r\n"
-                + "Accept: */*\r\n"
-                + "Proxy-Connection: close\r\n"
-                + "Connection: close\r\n\r\n";
+    /** 要求 HTTP(S) 代理建立到目标 443 的 CONNECT 隧道；不支持的代理无法代理 HTTPS 流量。 */
+    private static void httpConnect(Socket channel, String targetHost, int targetPort) throws Exception {
+        String request = "CONNECT " + targetHost + ":" + targetPort + " HTTP/1.1\r\n"
+                + "Host: " + targetHost + ":" + targetPort + "\r\n"
+                + "Proxy-Connection: Keep-Alive\r\n\r\n";
         OutputStream out = channel.getOutputStream();
         out.write(request.getBytes(StandardCharsets.ISO_8859_1));
         out.flush();
 
-        String statusLine = readLine(channel.getInputStream());
+        InputStream in = channel.getInputStream();
+        String statusLine = readLine(in);
         if (statusLine == null || statusLine.isEmpty()) {
-            throw new CheckFailure("代理未返回任何数据", true);
+            throw new CheckFailure("代理未返回 CONNECT 响应", true);
         }
         if (!statusLine.toUpperCase(Locale.ROOT).startsWith("HTTP/")) {
-            throw new CheckFailure("返回内容不是 HTTP 响应", true);
+            throw new CheckFailure("代理不支持 CONNECT HTTPS 隧道", false);
         }
-        String[] parts = statusLine.split(" ");
-        int status;
-        try {
-            status = parts.length >= 2 ? Integer.parseInt(parts[1].trim()) : -1;
-        } catch (NumberFormatException e) {
-            status = -1;
+        int status = parseStatus(statusLine);
+        if (status < 200 || status >= 300) {
+            if (status == 407) throw new CheckFailure("代理需要认证（HTTP 407）", false);
+            // 代理不支持 CONNECT 443 时，换探测地址也不会成功
+            throw new CheckFailure("代理不支持 HTTPS 隧道（CONNECT 返回 HTTP "
+                    + (status > 0 ? status : "异常") + "）", false);
         }
+        // 丢弃 CONNECT 响应头，直到空行
+        for (int i = 0; i < 100; i++) {
+            String line = readLine(in);
+            if (line == null || line.isEmpty()) break;
+        }
+    }
+
+    private static void httpsOriginCheck(Socket tls, String targetHost) throws Exception {
+        String request = "GET " + TARGET_PATH + " HTTP/1.1\r\n"
+                + "Host: " + targetHost + "\r\n"
+                + "User-Agent: FreeProxyListZh/1.3 (Android; real-https-check)\r\n"
+                + "Accept: */*\r\n"
+                + "Connection: close\r\n\r\n";
+        OutputStream out = tls.getOutputStream();
+        out.write(request.getBytes(StandardCharsets.ISO_8859_1));
+        out.flush();
+
+        String statusLine = readLine(tls.getInputStream());
+        if (statusLine == null || statusLine.isEmpty()) {
+            throw new CheckFailure("目标站点未返回任何数据", true);
+        }
+        if (!statusLine.toUpperCase(Locale.ROOT).startsWith("HTTP/")) {
+            throw new CheckFailure("目标站点返回内容不是 HTTP 响应", true);
+        }
+        int status = parseStatus(statusLine);
         if (status == 204 || status == 200) return;
         // 407 是代理本身要求认证，换探测地址也不会成功，不必重试
         throw new CheckFailure(httpStatusReason(status), status != 407);
+    }
+
+    private static int parseStatus(String statusLine) {
+        String[] parts = statusLine.split(" ");
+        try {
+            return parts.length >= 2 ? Integer.parseInt(parts[1].trim()) : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     private static String httpStatusReason(int status) {
@@ -173,13 +218,13 @@ public final class ProxyChecker {
             case 407:
                 return "代理需要认证（HTTP 407）";
             case 403:
-                return "代理禁止访问探测地址（HTTP 403）";
+                return "探测地址拒绝访问（HTTP 403）";
             case 502:
             case 503:
             case 504:
                 return "代理上游错误（HTTP " + status + "）";
             default:
-                return status > 0 ? "代理返回 HTTP " + status : "代理返回异常响应";
+                return status > 0 ? "代理链路返回 HTTP " + status : "代理返回异常响应";
         }
     }
 
@@ -253,10 +298,11 @@ public final class ProxyChecker {
         InputStream in = channel.getInputStream();
         OutputStream out = channel.getOutputStream();
         byte[] req;
-        InetAddress resolved = null;
+        InetAddress resolved;
         try {
             resolved = InetAddress.getByName(targetHost);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            resolved = null;
         }
         if (resolved instanceof Inet4Address) {
             byte[] ip = resolved.getAddress();

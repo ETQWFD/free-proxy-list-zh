@@ -148,4 +148,99 @@ public class MainActivityTest {
 
         controller.destroy();
     }
+
+    @Test
+    public void qualityFilterSupportsPresetCustomAndInsufficientPrompt() throws Exception {
+        ActivityController<MainActivity> controller =
+                Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity activity = controller.get();
+        TextView tvResult = activity.findViewById(R.id.tvResult);
+        TextView chipQuality = activity.findViewById(R.id.chipQuality);
+        waitForText(tvResult, "13,002", 30000);
+        shadowOf(Looper.getMainLooper()).idle();
+
+        // 注入 40 个真实测速可用结果：索引越大延迟越低（索引 39 为 105ms 最优）
+        for (int i = 0; i < 40; i++) {
+            Proxy p = activity.allProxies.get(i);
+            activity.testResults.put(p.proxy, "延迟 " + (300 - i * 5) + " ms");
+        }
+
+        // 选择预设 Top 25：按真实延迟升序保留 25 个
+        activity.findViewById(R.id.chipQuality).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        Dialog qDialog = ShadowDialog.getLatestDialog();
+        assertNotNull(qDialog);
+        androidx.appcompat.app.AlertDialog alert = (androidx.appcompat.app.AlertDialog) qDialog;
+        alert.getListView().performItemClick(null, 0, 0);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(25, activity.filtered.size());
+        assertEquals(activity.allProxies.get(39).proxy, activity.filtered.get(0).proxy);
+        assertTrue(activity.latencyMsOf(activity.filtered.get(0))
+                <= activity.latencyMsOf(activity.filtered.get(24)));
+        assertEquals("优质 Top 25：共 25 条", tvResult.getText().toString());
+        assertTrue(chipQuality.getText().toString().contains("Top 25"));
+
+        // 重置后优质筛选关闭
+        activity.findViewById(R.id.btnReset).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(13002, activity.filtered.size());
+        assertEquals("优质节点·数量", chipQuality.getText().toString());
+
+        // 自定义数量 30
+        activity.findViewById(R.id.chipQuality).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        Dialog customList = ShadowDialog.getLatestDialog();
+        ((androidx.appcompat.app.AlertDialog) customList).getListView().performItemClick(null, 3, 3);
+        shadowOf(Looper.getMainLooper()).idle();
+        Dialog customDialog = ShadowDialog.getLatestDialog();
+        EditText et = findEditText(customDialog);
+        assertNotNull("自定义数量弹窗应有输入框", et);
+        et.setText("30");
+        ((androidx.appcompat.app.AlertDialog) customDialog)
+                .getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(30, activity.filtered.size());
+        assertEquals("优质 Top 30：共 30 条", tvResult.getText().toString());
+        assertTrue(chipQuality.getText().toString().contains("Top 30"));
+
+        // 选择 Top 100：当前只有 40 个真实可用，弹出「测速结果不足」提示（不点立即测速，避免发起网络）
+        activity.findViewById(R.id.chipQuality).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        ((androidx.appcompat.app.AlertDialog) ShadowDialog.getLatestDialog())
+                .getListView().performItemClick(null, 2, 2);
+        shadowOf(Looper.getMainLooper()).idle();
+        Dialog insufficient = ShadowDialog.getLatestDialog();
+        TextView msg = insufficient.findViewById(android.R.id.message);
+        assertNotNull(msg);
+        assertTrue(msg.getText().toString().contains("不足目标 Top 100"));
+        androidx.appcompat.app.AlertDialog insufficientAlert = (androidx.appcompat.app.AlertDialog) insufficient;
+        assertTrue(insufficientAlert.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+                .getText().toString().contains("立即测速并筛选"));
+        insufficientAlert.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        // 负向按钮是「仅用现有 40 个」，点击后会以 Top 100 目标应用现有 40 个可用节点
+        assertEquals(40, activity.filtered.size());
+        assertEquals("优质 Top 100：共 40 条（可用不足）", tvResult.getText().toString());
+
+        controller.destroy();
+    }
+
+    private static EditText findEditText(Dialog dialog) {
+        if (dialog == null) return null;
+        android.view.View root = dialog.getWindow() == null ? null : dialog.getWindow().getDecorView();
+        return findEditText(root);
+    }
+
+    private static EditText findEditText(android.view.View v) {
+        if (v == null) return null;
+        if (v instanceof EditText) return (EditText) v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                EditText found = findEditText(g.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
 }
