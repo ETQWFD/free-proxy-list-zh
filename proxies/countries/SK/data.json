@@ -13,19 +13,6 @@
     }
   },
   {
-    "proxy": "https://149.102.232.225:9443",
-    "protocol": "https",
-    "ip": "149.102.232.225",
-    "port": 9443,
-    "https": true,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "SK",
-      "city": "布拉迪斯拉发"
-    }
-  },
-  {
     "proxy": "https://195.146.134.204:443",
     "protocol": "https",
     "ip": "195.146.134.204",
@@ -39,32 +26,6 @@
     }
   },
   {
-    "proxy": "https://193.87.1.47:443",
-    "protocol": "https",
-    "ip": "193.87.1.47",
-    "port": 443,
-    "https": true,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "SK",
-      "city": "布拉迪斯拉发"
-    }
-  },
-  {
-    "proxy": "https://193.87.1.71:443",
-    "protocol": "https",
-    "ip": "193.87.1.71",
-    "port": 443,
-    "https": true,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "SK",
-      "city": "布拉迪斯拉发"
-    }
-  },
-  {
     "proxy": "https://195.80.165.154:443",
     "protocol": "https",
     "ip": "195.80.165.154",
@@ -75,19 +36,6 @@
     "geolocation": {
       "country": "SK",
       "city": "Trenčín"
-    }
-  },
-  {
-    "proxy": "http://92.240.243.117:81",
-    "protocol": "http",
-    "ip": "92.240.243.117",
-    "port": 81,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "SK",
-      "city": "未知"
     }
   },
   {
@@ -120,19 +68,6 @@
     "proxy": "http://176.101.176.9:8080",
     "protocol": "http",
     "ip": "176.101.176.9",
-    "port": 8080,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "SK",
-      "city": "托波尔恰尼"
-    }
-  },
-  {
-    "proxy": "http://176.101.179.17:8080",
-    "protocol": "http",
-    "ip": "176.101.179.17",
     "port": 8080,
     "https": false,
     "anonymity": "透明",

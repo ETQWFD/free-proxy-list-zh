@@ -26,19 +26,6 @@
     }
   },
   {
-    "proxy": "socks4://181.115.207.115:1080",
-    "protocol": "socks4",
-    "ip": "181.115.207.115",
-    "port": 1080,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "BO",
-      "city": "圣克鲁斯"
-    }
-  },
-  {
     "proxy": "socks4://181.115.207.114:1080",
     "protocol": "socks4",
     "ip": "181.115.207.114",
@@ -65,10 +52,23 @@
     }
   },
   {
-    "proxy": "http://181.115.200.59:3128",
+    "proxy": "http://190.181.28.186:999",
     "protocol": "http",
-    "ip": "181.115.200.59",
-    "port": 3128,
+    "ip": "190.181.28.186",
+    "port": 999,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "BO",
+      "city": "未知"
+    }
+  },
+  {
+    "proxy": "http://200.58.180.75:999",
+    "protocol": "http",
+    "ip": "200.58.180.75",
+    "port": 999,
     "https": false,
     "anonymity": "透明",
     "score": 1,

@@ -1,18 +1,5 @@
 [
   {
-    "proxy": "socks5://212.237.125.216:6969",
-    "protocol": "socks5",
-    "ip": "212.237.125.216",
-    "port": 6969,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "IQ",
-      "city": "Duhok"
-    }
-  },
-  {
     "proxy": "socks5://130.255.94.32:5080",
     "protocol": "socks5",
     "ip": "130.255.94.32",
@@ -39,10 +26,23 @@
     }
   },
   {
-    "proxy": "socks5://185.181.111.160:1080",
+    "proxy": "socks5://91.106.39.249:1080",
     "protocol": "socks5",
-    "ip": "185.181.111.160",
+    "ip": "91.106.39.249",
     "port": 1080,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "IQ",
+      "city": "巴格达"
+    }
+  },
+  {
+    "proxy": "socks4://109.224.12.170:52015",
+    "protocol": "socks4",
+    "ip": "109.224.12.170",
+    "port": 52015,
     "https": false,
     "anonymity": "透明",
     "score": 1,
@@ -52,10 +52,10 @@
     }
   },
   {
-    "proxy": "socks4://109.224.12.170:52015",
+    "proxy": "socks4://62.201.212.198:4673",
     "protocol": "socks4",
-    "ip": "109.224.12.170",
-    "port": 52015,
+    "ip": "62.201.212.198",
+    "port": 4673,
     "https": false,
     "anonymity": "透明",
     "score": 1,
@@ -91,19 +91,6 @@
     }
   },
   {
-    "proxy": "socks4://185.95.186.165:48293",
-    "protocol": "socks4",
-    "ip": "185.95.186.165",
-    "port": 48293,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "IQ",
-      "city": "未知"
-    }
-  },
-  {
     "proxy": "socks4://109.224.22.34:51372",
     "protocol": "socks4",
     "ip": "109.224.22.34",
@@ -114,19 +101,6 @@
     "geolocation": {
       "country": "IQ",
       "city": "未知"
-    }
-  },
-  {
-    "proxy": "socks4://185.34.17.72:60606",
-    "protocol": "socks4",
-    "ip": "185.34.17.72",
-    "port": 60606,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "IQ",
-      "city": "埃尔比勒"
     }
   },
   {
@@ -169,16 +143,16 @@
     }
   },
   {
-    "proxy": "http://65.20.183.178:8080",
-    "protocol": "http",
-    "ip": "65.20.183.178",
-    "port": 8080,
+    "proxy": "socks5://212.237.125.216:6969",
+    "protocol": "socks5",
+    "ip": "212.237.125.216",
+    "port": 6969,
     "https": false,
     "anonymity": "透明",
     "score": 1,
     "geolocation": {
       "country": "IQ",
-      "city": "卡尔巴拉"
+      "city": "Duhok"
     }
   },
   {
@@ -199,6 +173,19 @@
     "protocol": "http",
     "ip": "62.201.217.194",
     "port": 8080,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "IQ",
+      "city": "未知"
+    }
+  },
+  {
+    "proxy": "socks5://185.181.111.160:1080",
+    "protocol": "socks5",
+    "ip": "185.181.111.160",
+    "port": 1080,
     "https": false,
     "anonymity": "透明",
     "score": 1,
@@ -322,19 +309,6 @@
     "geolocation": {
       "country": "IQ",
       "city": "埃尔比勒"
-    }
-  },
-  {
-    "proxy": "http://37.237.205.235:1080",
-    "protocol": "http",
-    "ip": "37.237.205.235",
-    "port": 1080,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "IQ",
-      "city": "基尔库克"
     }
   }
 ]

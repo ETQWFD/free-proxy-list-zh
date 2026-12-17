@@ -8,6 +8,16 @@
   geolocation:
     country: UG
     city: 坎帕拉
+- proxy: socks5://160.119.151.50:1080
+  protocol: socks5
+  ip: 160.119.151.50
+  port: 1080
+  https: false
+  anonymity: 透明
+  score: 1
+  geolocation:
+    country: UG
+    city: 未知
 - proxy: socks4://196.0.111.186:46048
   protocol: socks4
   ip: 196.0.111.186

@@ -1,5 +1,18 @@
 [
   {
+    "proxy": "socks5://37.128.252.5:1080",
+    "protocol": "socks5",
+    "ip": "37.128.252.5",
+    "port": 1080,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "TW",
+      "city": "台北"
+    }
+  },
+  {
     "proxy": "socks4://220.132.41.160:1088",
     "protocol": "socks4",
     "ip": "220.132.41.160",
@@ -10,6 +23,19 @@
     "geolocation": {
       "country": "TW",
       "city": "Chiayi City"
+    }
+  },
+  {
+    "proxy": "socks4://211.22.151.163:60909",
+    "protocol": "socks4",
+    "ip": "211.22.151.163",
+    "port": 60909,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "TW",
+      "city": "台中"
     }
   },
   {
@@ -91,29 +117,42 @@
     }
   },
   {
-    "proxy": "socks5://37.128.252.5:1080",
-    "protocol": "socks5",
-    "ip": "37.128.252.5",
-    "port": 1080,
+    "proxy": "http://211.22.151.163:60808",
+    "protocol": "http",
+    "ip": "211.22.151.163",
+    "port": 60808,
     "https": false,
     "anonymity": "透明",
     "score": 1,
     "geolocation": {
       "country": "TW",
-      "city": "台北"
+      "city": "台中"
     }
   },
   {
-    "proxy": "socks5://109.111.52.38:1080",
-    "protocol": "socks5",
-    "ip": "109.111.52.38",
-    "port": 1080,
+    "proxy": "http://106.104.177.158:60808",
+    "protocol": "http",
+    "ip": "106.104.177.158",
+    "port": 60808,
     "https": false,
     "anonymity": "透明",
     "score": 1,
     "geolocation": {
       "country": "TW",
-      "city": "台北"
+      "city": "Taichung City"
+    }
+  },
+  {
+    "proxy": "http://27.147.28.73:8080",
+    "protocol": "http",
+    "ip": "27.147.28.73",
+    "port": 8080,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "TW",
+      "city": "新北"
     }
   },
   {
@@ -127,6 +166,19 @@
     "geolocation": {
       "country": "TW",
       "city": "新北"
+    }
+  },
+  {
+    "proxy": "socks5://109.111.52.38:1080",
+    "protocol": "socks5",
+    "ip": "109.111.52.38",
+    "port": 1080,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "TW",
+      "city": "台北"
     }
   },
   {
@@ -390,29 +442,81 @@
     }
   },
   {
-    "proxy": "http://27.147.28.73:8080",
+    "proxy": "http://104.199.219.13:3128",
     "protocol": "http",
-    "ip": "27.147.28.73",
+    "ip": "104.199.219.13",
+    "port": 3128,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "TW",
+      "city": "台北"
+    }
+  },
+  {
+    "proxy": "http://210.201.86.72:8080",
+    "protocol": "http",
+    "ip": "210.201.86.72",
     "port": 8080,
     "https": false,
     "anonymity": "透明",
     "score": 1,
     "geolocation": {
       "country": "TW",
-      "city": "新北"
+      "city": "彰化"
     }
   },
   {
-    "proxy": "http://211.22.151.163:60808",
+    "proxy": "http://182.155.254.159:80",
     "protocol": "http",
-    "ip": "211.22.151.163",
-    "port": 60808,
+    "ip": "182.155.254.159",
+    "port": 80,
     "https": false,
     "anonymity": "透明",
     "score": 1,
     "geolocation": {
       "country": "TW",
       "city": "台中"
+    }
+  },
+  {
+    "proxy": "http://220.128.223.136:8084",
+    "protocol": "http",
+    "ip": "220.128.223.136",
+    "port": 8084,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "TW",
+      "city": "台北"
+    }
+  },
+  {
+    "proxy": "http://220.128.223.136:8085",
+    "protocol": "http",
+    "ip": "220.128.223.136",
+    "port": 8085,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "TW",
+      "city": "台北"
+    }
+  },
+  {
+    "proxy": "http://35.194.228.247:3128",
+    "protocol": "http",
+    "ip": "35.194.228.247",
+    "port": 3128,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "TW",
+      "city": "台北"
     }
   },
   {
@@ -442,45 +546,6 @@
     }
   },
   {
-    "proxy": "http://35.194.228.247:3128",
-    "protocol": "http",
-    "ip": "35.194.228.247",
-    "port": 3128,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "TW",
-      "city": "台北"
-    }
-  },
-  {
-    "proxy": "http://220.132.41.160:1088",
-    "protocol": "http",
-    "ip": "220.132.41.160",
-    "port": 1088,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "TW",
-      "city": "Chiayi City"
-    }
-  },
-  {
-    "proxy": "http://210.201.86.72:8080",
-    "protocol": "http",
-    "ip": "210.201.86.72",
-    "port": 8080,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "TW",
-      "city": "彰化"
-    }
-  },
-  {
     "proxy": "http://35.189.183.169:3128",
     "protocol": "http",
     "ip": "35.189.183.169",
@@ -491,45 +556,6 @@
     "geolocation": {
       "country": "TW",
       "city": "台北"
-    }
-  },
-  {
-    "proxy": "http://211.22.151.163:60909",
-    "protocol": "http",
-    "ip": "211.22.151.163",
-    "port": 60909,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "TW",
-      "city": "台中"
-    }
-  },
-  {
-    "proxy": "http://104.199.219.13:3128",
-    "protocol": "http",
-    "ip": "104.199.219.13",
-    "port": 3128,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "TW",
-      "city": "台北"
-    }
-  },
-  {
-    "proxy": "http://182.155.254.159:80",
-    "protocol": "http",
-    "ip": "182.155.254.159",
-    "port": 80,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "TW",
-      "city": "台中"
     }
   },
   {
@@ -546,29 +572,16 @@
     }
   },
   {
-    "proxy": "http://210.61.216.63:60808",
+    "proxy": "http://220.128.223.136:8082",
     "protocol": "http",
-    "ip": "210.61.216.63",
-    "port": 60808,
+    "ip": "220.128.223.136",
+    "port": 8082,
     "https": false,
     "anonymity": "透明",
     "score": 1,
     "geolocation": {
       "country": "TW",
-      "city": "新北"
-    }
-  },
-  {
-    "proxy": "http://61.216.156.222:60808",
-    "protocol": "http",
-    "ip": "61.216.156.222",
-    "port": 60808,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "TW",
-      "city": "新北"
+      "city": "台北"
     }
   }
 ]

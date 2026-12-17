@@ -26,19 +26,6 @@
     }
   },
   {
-    "proxy": "http://102.244.78.61:8082",
-    "protocol": "http",
-    "ip": "102.244.78.61",
-    "port": 8082,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "CM",
-      "city": "未知"
-    }
-  },
-  {
     "proxy": "http://102.244.78.61:8086",
     "protocol": "http",
     "ip": "102.244.78.61",
@@ -56,6 +43,19 @@
     "protocol": "http",
     "ip": "102.244.78.61",
     "port": 8084,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "CM",
+      "city": "未知"
+    }
+  },
+  {
+    "proxy": "http://102.244.78.61:8082",
+    "protocol": "http",
+    "ip": "102.244.78.61",
+    "port": 8082,
     "https": false,
     "anonymity": "透明",
     "score": 1,

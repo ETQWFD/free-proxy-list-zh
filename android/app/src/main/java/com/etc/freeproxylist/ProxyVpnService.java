@@ -234,10 +234,15 @@ public class ProxyVpnService extends VpnService {
                         .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                 builder.setConfigureIntent(PendingIntent.getActivity(this, 0, configureIntent,
                         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
-                try {
-                    // 本应用流量绕过 VPN：中继访问上游代理、Clash 访问本地中继都直接走底层网络，避免回环
-                    builder.addDisallowedApplication(getPackageName());
-                } catch (Exception ignored) {
+                // 本应用始终绕过 VPN（中继访问上游代理、Clash 访问本地中继直接走底层网络，避免回环）；
+                // 再把用户应用黑名单里的应用加入放行列表，让它们直接使用手机原本网络
+                for (String pkg : BypassAppsStore.resolveDisallowedPackages(
+                        getPackageName(), BypassAppsStore.load(this))) {
+                    try {
+                        builder.addDisallowedApplication(pkg);
+                    } catch (Exception ignored) {
+                        // 应用已卸载或包名无效时跳过，不影响 VPN 启动
+                    }
                 }
 
                 pfd = builder.establish();
@@ -275,7 +280,10 @@ public class ProxyVpnService extends VpnService {
                         .putLong(KEY_ACTIVE_SINCE, System.currentTimeMillis())
                         .remove(KEY_VPN_ERROR)
                         .apply();
-                Notification n = buildNotification("已锁定", "全局代理运行中 · " + label, true);
+                int bypassCount = BypassAppsStore.load(this).size();
+                String notifyText = "全局代理运行中 · " + label
+                        + (bypassCount > 0 ? " · 不代理 " + bypassCount + " 个应用" : "");
+                Notification n = buildNotification("已锁定", notifyText, true);
                 if (notificationManager != null) notificationManager.notify(NOTIFY_ID, n);
                 notifyState(true, null);
             } catch (Throwable t) {
@@ -425,7 +433,7 @@ public class ProxyVpnService extends VpnService {
             if (info.versionName != null) return info.versionName;
         } catch (Exception ignored) {
         }
-        return "1.4.0";
+        return "1.5.0";
     }
 
     private static String safe(String value) {

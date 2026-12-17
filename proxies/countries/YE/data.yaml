@@ -78,13 +78,3 @@
   geolocation:
     country: YE
     city: 萨那
-- proxy: http://38.43.88.184:999
-  protocol: http
-  ip: 38.43.88.184
-  port: 999
-  https: false
-  anonymity: 透明
-  score: 1
-  geolocation:
-    country: YE
-    city: 亚丁

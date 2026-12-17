@@ -1,5 +1,18 @@
 [
   {
+    "proxy": "socks5://102.69.146.59:7080",
+    "protocol": "socks5",
+    "ip": "102.69.146.59",
+    "port": 7080,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "NG",
+      "city": "拉各斯"
+    }
+  },
+  {
     "proxy": "socks4://196.1.182.130:1080",
     "protocol": "socks4",
     "ip": "196.1.182.130",
@@ -26,29 +39,16 @@
     }
   },
   {
-    "proxy": "socks4://154.113.172.58:5678",
+    "proxy": "socks4://154.113.170.1:5678",
     "protocol": "socks4",
-    "ip": "154.113.172.58",
+    "ip": "154.113.170.1",
     "port": 5678,
     "https": false,
     "anonymity": "透明",
     "score": 1,
     "geolocation": {
       "country": "NG",
-      "city": "Yaba"
-    }
-  },
-  {
-    "proxy": "socks4://154.113.167.70:5678",
-    "protocol": "socks4",
-    "ip": "154.113.167.70",
-    "port": 5678,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "NG",
-      "city": "拉各斯"
+      "city": "Benin City"
     }
   },
   {
@@ -56,19 +56,6 @@
     "protocol": "socks4",
     "ip": "41.75.84.86",
     "port": 4153,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "NG",
-      "city": "拉各斯"
-    }
-  },
-  {
-    "proxy": "socks4://154.113.202.5:5678",
-    "protocol": "socks4",
-    "ip": "154.113.202.5",
-    "port": 5678,
     "https": false,
     "anonymity": "透明",
     "score": 1,
@@ -91,16 +78,16 @@
     }
   },
   {
-    "proxy": "socks5://102.69.146.59:7080",
-    "protocol": "socks5",
-    "ip": "102.69.146.59",
-    "port": 7080,
+    "proxy": "http://41.203.83.242:8080",
+    "protocol": "http",
+    "ip": "41.203.83.242",
+    "port": 8080,
     "https": false,
     "anonymity": "透明",
     "score": 1,
     "geolocation": {
       "country": "NG",
-      "city": "拉各斯"
+      "city": "Port Harcourt"
     }
   },
   {
@@ -130,29 +117,29 @@
     }
   },
   {
-    "proxy": "http://102.36.133.62:8080",
+    "proxy": "http://154.113.167.70:5678",
     "protocol": "http",
-    "ip": "102.36.133.62",
-    "port": 8080,
-    "https": false,
-    "anonymity": "透明",
-    "score": 1,
-    "geolocation": {
-      "country": "NG",
-      "city": "未知"
-    }
-  },
-  {
-    "proxy": "http://102.69.146.59:7080",
-    "protocol": "http",
-    "ip": "102.69.146.59",
-    "port": 7080,
+    "ip": "154.113.167.70",
+    "port": 5678,
     "https": false,
     "anonymity": "透明",
     "score": 1,
     "geolocation": {
       "country": "NG",
       "city": "拉各斯"
+    }
+  },
+  {
+    "proxy": "http://155.93.96.210:8080",
+    "protocol": "http",
+    "ip": "155.93.96.210",
+    "port": 8080,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "NG",
+      "city": "Ungwan Sanga"
     }
   }
 ]

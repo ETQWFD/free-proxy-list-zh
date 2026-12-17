@@ -28,56 +28,36 @@
   geolocation:
     country: IL
     city: 特拉维夫
-- proxy: https://51.17.99.116:8084
-  protocol: https
-  ip: 51.17.99.116
-  port: 8084
-  https: true
-  anonymity: 透明
-  score: 1
-  geolocation:
-    country: IL
-    city: 特拉维夫
-- proxy: https://185.191.204.98:9443
-  protocol: https
-  ip: 185.191.204.98
-  port: 9443
-  https: true
-  anonymity: 透明
-  score: 1
-  geolocation:
-    country: IL
-    city: 未知
-- proxy: https://51.17.99.116:58601
-  protocol: https
-  ip: 51.17.99.116
-  port: 58601
-  https: true
-  anonymity: 透明
-  score: 1
-  geolocation:
-    country: IL
-    city: 特拉维夫
-- proxy: https://51.17.99.116:460
-  protocol: https
-  ip: 51.17.99.116
-  port: 460
-  https: true
-  anonymity: 透明
-  score: 1
-  geolocation:
-    country: IL
-    city: 特拉维夫
-- proxy: https://51.17.99.135:57174
+- proxy: https://51.17.99.135:51623
   protocol: https
   ip: 51.17.99.135
-  port: 57174
+  port: 51623
   https: true
   anonymity: 透明
   score: 1
   geolocation:
     country: IL
     city: 特拉维夫
+- proxy: https://51.16.4.39:9075
+  protocol: https
+  ip: 51.16.4.39
+  port: 9075
+  https: true
+  anonymity: 透明
+  score: 1
+  geolocation:
+    country: IL
+    city: 特拉维夫
+- proxy: http://147.236.181.86:50009
+  protocol: http
+  ip: 147.236.181.86
+  port: 50009
+  https: false
+  anonymity: 透明
+  score: 1
+  geolocation:
+    country: IL
+    city: '''Ezer'
 - proxy: socks5://80.65.211.149:8888
   protocol: socks5
   ip: 80.65.211.149
@@ -198,6 +178,16 @@
   geolocation:
     country: IL
     city: 耶路撒冷
+- proxy: http://193.202.11.126:20000
+  protocol: http
+  ip: 193.202.11.126
+  port: 20000
+  https: false
+  anonymity: 透明
+  score: 1
+  geolocation:
+    country: IL
+    city: 未知
 - proxy: http://77.91.74.77:80
   protocol: http
   ip: 77.91.74.77
@@ -208,13 +198,3 @@
   geolocation:
     country: IL
     city: 未知
-- proxy: http://147.236.181.86:50009
-  protocol: http
-  ip: 147.236.181.86
-  port: 50009
-  https: false
-  anonymity: 透明
-  score: 1
-  geolocation:
-    country: IL
-    city: '''Ezer'

@@ -184,7 +184,7 @@ public final class ProxyChecker {
     private static void httpsOriginCheck(Socket tls, String targetHost) throws Exception {
         String request = "GET " + TARGET_PATH + " HTTP/1.1\r\n"
                 + "Host: " + targetHost + "\r\n"
-                + "User-Agent: FreeProxyListZh/1.4 (Android; real-https-check)\r\n"
+                + "User-Agent: FreeProxyListZh/1.5 (Android; real-https-check)\r\n"
                 + "Accept: */*\r\n"
                 + "Connection: close\r\n\r\n";
         OutputStream out = tls.getOutputStream();

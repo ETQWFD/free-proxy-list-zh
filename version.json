@@ -1,8 +1,8 @@
 {
-  "versionCode": 10400,
-  "versionName": "1.4.0",
-  "apkUrl": "https://github.com/ETQWFD/free-proxy-list-zh/releases/download/v1.4.0/free-proxy-list-zh-v1.4.0.apk",
-  "sha256": "58a2094a1bd7881cb47a8abc5982a07e42fd221fe5cb1dee69d51e525fb2cb6a",
-  "size": 40058937,
-  "notes": "1. 修复 Android 10 等系统启用代理报「Clash TUN 启动失败（-2）：build android rules: read packages list: permission denied」：mihomo 内核改用官方 cmfa 标签重新编译，不再读取普通应用无权限访问的 /data/system/packages.xml，双 ABI（arm64-v8a / armeabi-v7a）原生库已内置；\n2. 真实测速自动淘汰失效节点：批量测活/优质节点检测过程中，判定「不可用」的节点立即从列表移除，协议统计与副标题同步只算有效节点；结果按上游数据时间戳持久化，每 5 分钟重新同步同一批上游数据时不会让失效节点复活，原仓库数据时间戳变化后自动清空旧记录重新验证；重启后只信任最近 30 分钟内的可用结果；「关于 → 恢复失效节点」可手动恢复；\n3. 优质节点改为「快速寻找可用节点」：可用不足时只检测尚未验证的节点，随机顺序并发测速，找到足够数量的可用节点后立即停止并显示 Top 25/50/100/自定义结果，不再等待整份列表测完；结果栏实时显示已找到数量与测速进度，已测失效节点实时移除、未测节点保留；\n4. 保留真实 HTTPS 端到端测速、mihomo 全局 VPN 代理与已锁定状态、直接点击取消代理、一键订阅（Clash Meta / sing-box / NekoBox）与权限引导；\n5. 新增健康记录持久化与快速筛选测试，共 47 项单元测试全部通过。"
+  "versionCode": 10500,
+  "versionName": "1.5.0",
+  "apkUrl": "https://github.com/ETQWFD/free-proxy-list-zh/releases/download/v1.5.0/free-proxy-list-zh-v1.5.0.apk",
+  "sha256": "f418a834f8ea241408f1e148a5075e1cd4c454c5b79b1b13bb197bb0eb1bbbb1",
+  "size": 40083708,
+  "notes": "1. 同步原作者仓库最新代理数据：13,680 条、147 个地区（HTTP 4,527 / HTTPS 968 / SOCKS4 1,120 / SOCKS5 7,065，数据时间 2026-12-18 04:24 北京时间）；\n2. 新增应用代理黑名单：点「应用黑名单」可搜索并勾选不经过 VPN 的应用，这些应用直接使用手机原本网络；支持添加/移除/清空并持久化，保存后若代理正在运行会自动用当前节点重启 VPN 使黑名单立即生效；本应用自身始终放行防止回环；\n3. 新增「自动选最近」节点：优先扫描你所在地区及周边节点并混入少量其他地区节点，真实 HTTPS 端到端测速后自动选择延迟最低的可用节点并直接启用代理；已有近期测速结果且延迟 ≤1200 ms 时直接启用；结果栏实时显示测速进度与当前最佳延迟；\n4. 保留真实 HTTPS 测速自动淘汰失效节点、优质节点 Top 25/50/100/自定义快速寻找、mihomo cmfa 内核全局 VPN 与通知栏「已锁定」、活动节点直接点击取消代理、一键订阅（Clash Meta / sing-box / NekoBox）与权限引导；\n5. 新增应用黑名单与自动选最近专项测试，共 53 项单元测试全部通过。"
 }

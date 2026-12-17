@@ -34,6 +34,8 @@ import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
+import android.widget.BaseAdapter;
+import android.widget.CheckedTextView;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -94,6 +96,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * 节点数据每 5 分钟自动从原仓库 proxifly/free-proxy-list 拉取并中文化显示；
  * 软件自身更新从 ETQWFD/free-proxy-list-zh 检查并自动下载 APK 调起替换安装；
  * 支持真实 HTTPS 端到端测速、「仅可用」与按数量筛选优质节点（Top 25/50/100/自定义）；
+ * 支持「自动选最近」优先本地区节点并用真实延迟选出最低延迟节点直接启用；
+ * 支持应用代理黑名单（勾选的应用不经过 VPN，直接使用原网络）；
  * 点击节点右侧「启用代理」后通过 VpnService 授权启动 Clash（mihomo）内核，
  * 建立系统级全局代理并在通知栏显示「已锁定」，活动节点按钮直接点击即取消代理；
  * 支持一键生成 Clash Meta / sing-box / NekoBox 本地订阅链接并导出。
@@ -117,6 +121,12 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     private static final int REQUEST_NOTIFICATION_PERMISSION = 2002;
     private static final int REQUEST_BATTERY_OPTIMIZATION = 2003;
     static final int MAX_QUALITY_LIMIT = 500;
+    /** 自动选最近：找到 3 个真实可用节点后提前停止，并从中选真实延迟最低的一个。 */
+    static final int AUTO_BEST_MIN_ALIVE = 3;
+    /** 每轮自动寻找最多检测的节点数，避免等待过久；未找到可再点一次继续扫描剩余节点。 */
+    static final int AUTO_BEST_SCAN_LIMIT = 360;
+    /** 已有测速结果中最低延迟不高于该值时直接启用，否则继续扫描寻找更低延迟节点。 */
+    static final long AUTO_BEST_INSTANT_MS = 1200L;
 
     /** 原仓库（节点数据来源）。 */
     private static final String UPSTREAM_RAW_BASE =
@@ -182,6 +192,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     private TextView chipAlive;
     private TextView chipTestAll;
     private TextView chipQuality;
+    private TextView chipAutoBest;
+    private TextView chipBypass;
     private TextView btnSubscribe;
     private RecyclerView rvProxies;
     private View emptyView;
@@ -198,6 +210,15 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     // 优质节点筛选：0 表示关闭；大于 0 表示按真实延迟从低到高只保留前 qualityLimit 个可用节点
     private int qualityLimit;
     private int pendingQualityLimit;
+    /** 是否正在执行「自动选最近」扫描，结束后自动启用延迟最低的可用节点。 */
+    private boolean pendingAutoBest;
+    private int bypassAppsCount;
+    /** 测试可替换：实际应用里默认为 onEnableProxy(best)。 */
+    interface AutoBestActivator {
+        void activate(Proxy p);
+    }
+    AutoBestActivator autoBestActivator;
+    String lastAutoPickedProxy;
     private boolean dataReady;
     private boolean updating;
     private boolean dataFromOnline;
@@ -322,10 +343,13 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         chipAlive = findViewById(R.id.chipAlive);
         chipTestAll = findViewById(R.id.chipTestAll);
         chipQuality = findViewById(R.id.chipQuality);
+        chipAutoBest = findViewById(R.id.chipAutoBest);
+        chipBypass = findViewById(R.id.chipBypass);
         btnSubscribe = findViewById(R.id.btnSubscribe);
         rvProxies = findViewById(R.id.rvProxies);
         emptyView = findViewById(R.id.emptyView);
         loadingView = findViewById(R.id.loadingView);
+        refreshBypassChip();
     }
 
     private void setupWindow() {
@@ -438,6 +462,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             if (!dataReady) return;
             showQualityDialog();
         });
+        chipAutoBest.setOnClickListener(v -> onAutoBestClick());
+        chipBypass.setOnClickListener(v -> showBypassAppsDialog());
 
         View.OnClickListener protoClick = v -> {
             String p = null;
@@ -638,7 +664,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             conn.setConnectTimeout(8000);
             conn.setReadTimeout(20000);
             conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.4 (Android)");
+            conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.5 (Android)");
             conn.setRequestProperty("Accept", "application/json,text/plain,*/*");
             conn.setRequestProperty("Cache-Control", "no-cache");
             int code = conn.getResponseCode();
@@ -746,7 +772,16 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         if (empty) {
             emptyView.setAlpha(1f);
         }
-        if (pendingQualityLimit > 0 && batchRunning) {
+        String bestNow = "";
+        if (pendingAutoBest && batchRunning) {
+            Proxy currentBest = findLowestLatency(collectActiveNodes(), true);
+            if (currentBest != null) bestNow = " · 当前最佳 " + latencyMsOf(currentBest) + " ms";
+        }
+        if (pendingAutoBest && batchRunning) {
+            tvResult.setText("正在自动寻找最近节点：已测 " + formatCount(batchTested)
+                    + "/" + formatCount(batchTotal) + " · 已找到可用 " + formatCount(batchAlive)
+                    + bestNow);
+        } else if (pendingQualityLimit > 0 && batchRunning) {
             tvResult.setText("正在寻找可用优质节点：已找到 " + formatCount(filtered.size())
                     + " / Top " + pendingQualityLimit + " · 已测 " + formatCount(batchTested)
                     + "/" + formatCount(batchTotal));
@@ -800,6 +835,10 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         chipAlive.setSelected(aliveOnly);
         chipQuality.setSelected(qualityLimit > 0);
         chipQuality.setText(qualityLimit > 0 ? "优质 Top " + qualityLimit : getString(R.string.quality_filter));
+        chipAutoBest.setSelected(pendingAutoBest);
+        chipAutoBest.setText(pendingAutoBest ? "自动寻找中…" : getString(R.string.auto_best));
+        chipBypass.setSelected(bypassAppsCount > 0);
+        chipBypass.setText(bypassAppsCount > 0 ? "黑名单 " + bypassAppsCount : getString(R.string.app_bypass));
         chipCountry.setSelected(countryFilter != null);
         chipCountry.setText(countryFilter == null ? "国家/地区" : "国家：" + CountryNames.zh(countryFilter));
         cardHttp.setSelected("http".equals(protocolFilter));
@@ -824,7 +863,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
 
     // ---------- 测活 / 可用筛选 ----------
 
-    private boolean isAlive(Proxy p) {
+    boolean isAlive(Proxy p) {
         String r = testResults.get(p.proxy);
         return r != null && r.startsWith("延迟");
     }
@@ -903,6 +942,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             return;
         }
         pendingQualityLimit = 0;
+        pendingAutoBest = false;
         final List<Proxy> targets = collectBaseFiltered();
         if (targets.isEmpty()) {
             toast("当前筛选结果为空，没有可检测的节点");
@@ -1012,7 +1052,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         // 边测边淘汰：已测得失效的节点立即从列表移除，不再等全部测完才清理
         int pruned = pruneTestedDead();
         if (pruned > 0) batchRemoved += pruned;
-        if (pruned > 0 || aliveOnly || qualityLimit > 0) applyFilters();
+        if (pruned > 0 || aliveOnly || qualityLimit > 0 || pendingAutoBest) applyFilters();
         else adapter.notifyDataSetChanged();
     }
 
@@ -1025,15 +1065,33 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         chipTestAll.setText(R.string.bulk_test);
         int pendingLimit = pendingQualityLimit;
         pendingQualityLimit = 0;
+        boolean autoBest = pendingAutoBest;
+        pendingAutoBest = false;
+        chipAutoBest.setSelected(false);
+        chipAutoBest.setText(R.string.auto_best);
         // 真实测速判定失效的节点：从列表淘汰并持久化，避免反复显示一堆全红节点
         int newlyRemoved = pruneTestedDead();
         if (newlyRemoved > 0) batchRemoved += newlyRemoved;
         int removedThisBatch = batchRemoved;
+        String deadNote = removedThisBatch > 0 ? "，已移除 " + formatCount(removedThisBatch) + " 个失效节点" : "";
+        if (autoBest) {
+            if (aliveOnly || qualityLimit > 0) applyFilters();
+            else adapter.notifyDataSetChanged();
+            Proxy best = findLowestLatency(collectActiveNodes(), true);
+            if (best != null) {
+                toast("自动优选完成：延迟 " + latencyMsOf(best) + " ms · " + best.countryName + " · "
+                        + best.city + "，正在启用该节点" + deadNote);
+                activateAutoBest(best);
+            } else {
+                toast("本轮暂未找到可用节点" + deadNote + "，请再点一次「自动选最近」继续寻找");
+            }
+            persistHealthCache();
+            return;
+        }
         if (pendingLimit > 0) {
             qualityLimit = pendingLimit;
             applyFilters();
             if (rvProxies != null) rvProxies.scrollToPosition(0);
-            String deadNote = removedThisBatch > 0 ? "，已移除 " + formatCount(removedThisBatch) + " 个失效节点" : "";
             String modeNote = batchEarlyStopped
                     ? "（快速模式：已测 " + formatCount(batchTested) + "/" + formatCount(batchTotal)
                     + "，找到足够可用节点后自动停止）" : "";
@@ -1044,7 +1102,6 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         }
         if (aliveOnly || qualityLimit > 0) applyFilters();
         else adapter.notifyDataSetChanged();
-        String deadNote = removedThisBatch > 0 ? "，已移除 " + formatCount(removedThisBatch) + " 个失效节点" : "";
         toast("HTTPS 真实测速完成：可用 " + formatCount(batchAlive) + " / 已测 "
                 + formatCount(batchTested) + " 个" + deadNote + "（已通过完整 HTTPS 代理链路验证）");
         persistHealthCache();
@@ -1056,20 +1113,27 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         batchRunning = false;
         int pending = pendingQualityLimit;
         pendingQualityLimit = 0;
+        boolean wasAuto = pendingAutoBest;
+        pendingAutoBest = false;
         batchEarlyStopped = false;
         batchGeneration++;
         clearTestingPlaceholders();
         chipTestAll.setSelected(false);
         chipTestAll.setText(R.string.bulk_test);
+        chipAutoBest.setSelected(false);
+        chipAutoBest.setText(R.string.auto_best);
         if (notifyUser) {
             int newlyRemoved = pruneTestedDead();
             if (newlyRemoved > 0) batchRemoved += newlyRemoved;
             int removedThisBatch = batchRemoved;
             if (pending > 0) qualityLimit = pending;
-            if (aliveOnly || qualityLimit > 0 || newlyRemoved > 0) applyFilters();
+            if (aliveOnly || qualityLimit > 0 || newlyRemoved > 0 || wasAuto) applyFilters();
             else adapter.notifyDataSetChanged();
             persistHealthCache();
-            if (pending > 0) {
+            if (wasAuto) {
+                toast("已停止自动寻找节点"
+                        + (removedThisBatch > 0 ? "，并移除 " + formatCount(removedThisBatch) + " 个已测得失效节点" : ""));
+            } else if (pending > 0) {
                 toast("已停止测速，保留已找到的 " + formatCount(filtered.size()) + " 个可用节点");
             } else if (removedThisBatch > 0) {
                 toast("已停止测活，并移除 " + formatCount(removedThisBatch) + " 个已测得失效节点");
@@ -1100,6 +1164,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         aliveOnly = false;
         qualityLimit = 0;
         pendingQualityLimit = 0;
+        pendingAutoBest = false;
         if (chipTestAll != null) {
             chipTestAll.setSelected(false);
             chipTestAll.setText(R.string.bulk_test);
@@ -1108,6 +1173,125 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             chipQuality.setSelected(false);
             chipQuality.setText(R.string.quality_filter);
         }
+        if (chipAutoBest != null) {
+            chipAutoBest.setSelected(false);
+            chipAutoBest.setText(R.string.auto_best);
+        }
+    }
+
+    // ---------- 自动选最近 / 最低延迟节点 ----------
+
+    /** 点击「自动选最近」：优先已有真实测速结果；没有则优先扫本地区/周边节点，找到可用节点后选延迟最低者并直接启用。 */
+    void onAutoBestClick() {
+        if (!dataReady) return;
+        if (batchRunning) {
+            if (pendingAutoBest) {
+                cancelBulkTest(true);
+                return;
+            }
+            toast("正在批量测速，请先停止或等待完成后再使用「自动选最近」");
+            return;
+        }
+        final List<Proxy> active = collectActiveNodes();
+        if (active.isEmpty()) {
+            toast("当前没有有效节点，请先同步或恢复失效节点");
+            return;
+        }
+        Proxy cached = findLowestLatency(active, true);
+        if (cached != null && latencyMsOf(cached) <= AUTO_BEST_INSTANT_MS) {
+            toast("已从真实测速结果选择最低延迟节点（" + latencyMsOf(cached) + " ms · "
+                    + cached.countryName + " · " + cached.city + "），正在启用…");
+            activateAutoBest(cached);
+            return;
+        }
+        final String userCountry = UserRegion.detectCountry(this);
+        List<Proxy> ordered = prioritizeNearby(active, userCountry);
+        if (ordered.size() > AUTO_BEST_SCAN_LIMIT) {
+            // 本地区及周边优先（75%），同时混入少量其他地区节点（25%），
+            // 避免本地区节点大面积失效时一直找不到可用节点。
+            int nearQuota = AUTO_BEST_SCAN_LIMIT * 3 / 4;
+            List<Proxy> mixed = new ArrayList<>(AUTO_BEST_SCAN_LIMIT);
+            mixed.addAll(ordered.subList(0, nearQuota));
+            List<Proxy> rest = new ArrayList<>(ordered.subList(nearQuota, ordered.size()));
+            Collections.shuffle(rest, new java.util.Random(System.nanoTime() ^ 0x5DEECE66DL));
+            mixed.addAll(rest.subList(0, AUTO_BEST_SCAN_LIMIT - nearQuota));
+            ordered = mixed;
+        }
+        if (ordered.isEmpty()) {
+            toast("暂无可检测的节点");
+            return;
+        }
+        pendingQualityLimit = 0;
+        pendingAutoBest = true;
+        batchTested = 0;
+        batchAlive = 0;
+        batchRemoved = 0;
+        batchTotal = ordered.size();
+        startBulkTest(ordered, AUTO_BEST_MIN_ALIVE);
+        refreshChipStates();
+        applyFilters();
+        toast("正在自动寻找离你最近/延迟最低的节点（优先地区 " + userCountry
+                + " 及周边，真实 HTTPS 测速，找到可用节点后自动选最低延迟并启用）…");
+    }
+
+    List<Proxy> collectActiveNodes() {
+        List<Proxy> list = new ArrayList<>();
+        for (Proxy p : allProxies) {
+            if (!removedDead.contains(p.proxy)) list.add(p);
+        }
+        return list;
+    }
+
+    /** 按「同国家/地区 → 周边地区 → 其他」排序，同一档内随机打乱。 */
+    static List<Proxy> prioritizeNearby(List<Proxy> source, String userCountry) {
+        List<Proxy> same = new ArrayList<>();
+        List<Proxy> nearby = new ArrayList<>();
+        List<Proxy> rest = new ArrayList<>();
+        String uc = userCountry == null ? "" : userCountry.trim().toUpperCase(Locale.ROOT);
+        Set<String> nearCodes = UserRegion.nearbyCountries(uc);
+        for (Proxy p : source) {
+            String cc = p.countryCode == null ? "" : p.countryCode.toUpperCase(Locale.ROOT);
+            if (!uc.isEmpty() && uc.equals(cc)) same.add(p);
+            else if (nearCodes.contains(cc)) nearby.add(p);
+            else rest.add(p);
+        }
+        long seed = System.nanoTime();
+        Collections.shuffle(same, new java.util.Random(seed));
+        Collections.shuffle(nearby, new java.util.Random(seed ^ 0x9E3779B97F4A7C15L));
+        Collections.shuffle(rest, new java.util.Random(seed ^ 0xC2B2AE3D27D4EB4FL));
+        List<Proxy> out = new ArrayList<>(same.size() + nearby.size() + rest.size());
+        out.addAll(same);
+        out.addAll(nearby);
+        out.addAll(rest);
+        return out;
+    }
+
+    /** 在给定节点中找真实延迟最低的节点（onlyAlive=true 时只考虑已通过真实 HTTPS 测速的节点）。 */
+    Proxy findLowestLatency(List<Proxy> source, boolean onlyAlive) {
+        Proxy best = null;
+        long bestMs = Long.MAX_VALUE;
+        for (Proxy p : source) {
+            if (removedDead.contains(p.proxy)) continue;
+            if (onlyAlive && !isAlive(p)) continue;
+            long ms = latencyMsOf(p);
+            if (ms == Long.MAX_VALUE) continue;
+            if (best == null || ms < bestMs
+                    || (ms == bestMs && p.score > best.score)
+                    || (ms == bestMs && p.score == best.score && p.https && !best.https)
+                    || (ms == bestMs && p.score == best.score && p.https == best.https
+                    && p.proxy.compareTo(best.proxy) < 0)) {
+                best = p;
+                bestMs = ms;
+            }
+        }
+        return best;
+    }
+
+    void activateAutoBest(Proxy best) {
+        if (best == null) return;
+        lastAutoPickedProxy = best.proxy;
+        if (autoBestActivator != null) autoBestActivator.activate(best);
+        else onEnableProxy(best);
     }
 
     // ---------- 优质节点筛选（数量：25 / 50 / 100 / 自定义） ----------
@@ -1188,6 +1372,11 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         if (batchRunning) {
             toast("正在测速，请等待完成或先停止后再筛选");
             return;
+        }
+        pendingAutoBest = false;
+        if (chipAutoBest != null) {
+            chipAutoBest.setSelected(false);
+            chipAutoBest.setText(R.string.auto_best);
         }
         final List<Proxy> targets = collectBaseFiltered();
         int available = 0;
@@ -1756,7 +1945,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(30000);
                 conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.4 (Android)");
+                conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.5 (Android)");
                 conn.setRequestProperty("Accept", "application/vnd.android.package-archive,*/*");
                 conn.setRequestProperty("Cache-Control", "no-cache");
                 int code = conn.getResponseCode();
@@ -1999,6 +2188,11 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
                 + "→ 请求 204 并校验 HTTP 200/204；HTTP 代理必须支持 CONNECT HTTPS 隧道。延迟为含握手、隧道、TLS 与首包的真实耗时。\n"
                 + "优质节点：点击「优质节点·数量」可按真实测速延迟从低到高筛选 Top 25 / 50 / 100 或自定义数量；"
                 + "可用结果不足时自动开启快速模式：只检测尚未验证的节点，找到足够可用节点立即停止并显示，不必等待全部测完。\n"
+                + "自动选最近：点击「自动选最近」优先扫描你所在地区及周边地区节点（真实 HTTPS 测速），"
+                + "找到可用节点后自动选出真实延迟最低的一个并直接发起启用代理；若已有近期真实测速结果，"
+                + "会直接启用其中延迟最低的节点，无需等待重新测速。\n"
+                + "应用代理黑名单：点击「应用黑名单」可搜索并勾选不经过 VPN 的应用，这些应用会直接使用手机原本网络；"
+                + "支持添加/移除、保存后若代理正在运行会自动重启 VPN 立即生效；本应用自身始终不经过 VPN 以避免回环。\n"
                 + "淘汰失效节点：批量测速（含优质节点快速检测）判定不可用的节点会自动从列表移除并持久化，"
                 + "每 5 分钟重新同步同一批原仓库数据时不会复活；子标题与顶部协议统计只计算有效节点，"
                 + "原仓库数据时间戳更新后自动清空旧记录重新验证。重启后只信任最近 30 分钟内的可用测速结果。\n"
@@ -2022,6 +2216,195 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
                 .setNeutralButton("恢复失效节点", (d, w) -> restoreRemovedNodes())
                 .setPositiveButton("检查更新", (d, w) -> checkAppUpdate(false, true))
                 .show();
+    }
+
+    // ---------- 应用代理黑名单（不代理指定应用，直接使用原网络） ----------
+
+    private void refreshBypassChip() {
+        bypassAppsCount = BypassAppsStore.load(this).size();
+        if (chipBypass == null) return;
+        chipBypass.setSelected(bypassAppsCount > 0);
+        chipBypass.setText(bypassAppsCount > 0 ? "黑名单 " + bypassAppsCount : getString(R.string.app_bypass));
+    }
+
+    private void showBypassAppsDialog() {
+        final Context app = getApplicationContext();
+        final Set<String> selectedSnapshot = BypassAppsStore.load(app);
+        ioExecutor.execute(() -> {
+            List<BypassAppsStore.AppInfo> apps = BypassAppsStore.listInstalledApps(app);
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                showBypassAppsDialog(apps, selectedSnapshot);
+            });
+        });
+    }
+
+    void showBypassAppsDialog(final List<BypassAppsStore.AppInfo> apps, Set<String> initialSelected) {
+        final Set<String> selected = new HashSet<>(initialSelected == null
+                ? Collections.emptySet() : initialSelected);
+        final List<BypassAppsStore.AppInfo> all = new ArrayList<>();
+        if (apps != null) all.addAll(apps);
+        final List<BypassAppsStore.AppInfo> shown = new ArrayList<>();
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(6), dp(20), dp(2));
+
+        final EditText etFilter = new EditText(this);
+        etFilter.setHint("搜索应用名称或包名");
+        etFilter.setSingleLine(true);
+        etFilter.setInputType(InputType.TYPE_CLASS_TEXT);
+        box.addView(etFilter);
+
+        final TextView tvSummary = new TextView(this);
+        tvSummary.setTextSize(12);
+        tvSummary.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+        tvSummary.setPadding(0, dp(6), 0, dp(6));
+        box.addView(tvSummary);
+
+        final ListView lv = new ListView(this);
+        lv.setId(android.R.id.list);
+        lv.setDivider(null);
+        lv.setChoiceMode(ListView.CHOICE_MODE_NONE);
+        int listHeight = Math.min(dp(420), Math.max(dp(220),
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.42f)));
+        box.addView(lv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, listHeight));
+
+        final BaseAdapter appAdapter = new BaseAdapter() {
+            @Override
+            public int getCount() {
+                return shown.size();
+            }
+
+            @Override
+            public Object getItem(int position) {
+                return shown.get(position);
+            }
+
+            @Override
+            public long getItemId(int position) {
+                return position;
+            }
+
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                CheckedTextView tv;
+                if (convertView instanceof CheckedTextView) {
+                    tv = (CheckedTextView) convertView;
+                } else {
+                    tv = (CheckedTextView) LayoutInflater.from(MainActivity.this)
+                            .inflate(android.R.layout.simple_list_item_multiple_choice, parent, false);
+                }
+                BypassAppsStore.AppInfo info = shown.get(position);
+                tv.setText(info.label + "  ·  " + info.packageName);
+                tv.setChecked(selected.contains(info.packageName));
+                tv.setTextSize(14);
+                tv.setPadding(dp(6), dp(10), dp(6), dp(10));
+                return tv;
+            }
+        };
+
+        final Runnable updateSummary = () -> {
+            String base = "已选 " + selected.size() + " 个应用不经过 VPN，直接使用手机原本网络；"
+                    + "保存后若代理正在运行会自动重启使黑名单立即生效。";
+            if (all.isEmpty()) {
+                base += "\n暂未读取到可勾选的应用（可点击「清空选择」清除已有黑名单）。";
+            }
+            tvSummary.setText(base);
+        };
+
+        final Runnable refilter = () -> {
+            String q = etFilter.getText().toString().trim().toLowerCase(Locale.ROOT);
+            shown.clear();
+            for (BypassAppsStore.AppInfo info : all) {
+                if (q.isEmpty()
+                        || info.label.toLowerCase(Locale.ROOT).contains(q)
+                        || info.packageName.toLowerCase(Locale.ROOT).contains(q)) {
+                    shown.add(info);
+                }
+            }
+            appAdapter.notifyDataSetChanged();
+        };
+
+        lv.setAdapter(appAdapter);
+        lv.setOnItemClickListener((parent, view, position, id) -> {
+            if (position < 0 || position >= shown.size()) return;
+            BypassAppsStore.AppInfo info = shown.get(position);
+            if (!selected.remove(info.packageName)) selected.add(info.packageName);
+            if (view instanceof CheckedTextView) {
+                ((CheckedTextView) view).setChecked(selected.contains(info.packageName));
+            } else {
+                appAdapter.notifyDataSetChanged();
+            }
+            updateSummary.run();
+        });
+        etFilter.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                refilter.run();
+            }
+        });
+
+        refilter.run();
+        updateSummary.run();
+
+        final AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle("代理黑名单 · 不代理的应用")
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .setNeutralButton("清空选择", null)
+                .setPositiveButton("保存", null)
+                .create();
+        dialog.setOnShowListener(d -> {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+                selected.clear();
+                appAdapter.notifyDataSetChanged();
+                updateSummary.run();
+            });
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                dialog.dismiss();
+                applyBypassApps(selected);
+            });
+        });
+        dialog.show();
+    }
+
+    /** 保存应用黑名单；若全局代理正在运行则用当前节点自动重启 VPN 使黑名单立即生效。 */
+    void applyBypassApps(Set<String> selected) {
+        BypassAppsStore.save(this, selected);
+        refreshBypassChip();
+        boolean running = ProxyVpnService.isRunning();
+        String activeKey = running ? ProxyVpnService.activeProxyKey(this) : null;
+        int count = bypassAppsCount;
+        if (!running || activeKey == null) {
+            toast(count == 0 ? "已清空应用黑名单，下次启用代理时全部应用走代理"
+                    : "已保存 " + count + " 个不代理的应用，下次启用代理时直接使用原网络");
+            return;
+        }
+        Proxy active = findProxyByKey(activeKey);
+        if (active == null) {
+            toast("应用黑名单已保存，重新启用代理后生效");
+            return;
+        }
+        toast("应用黑名单已保存，正在重启代理使其立即生效…");
+        startVpnServiceForProxy(active);
+    }
+
+    private Proxy findProxyByKey(String key) {
+        if (key == null) return null;
+        for (Proxy p : allProxies) {
+            if (key.equals(p.proxy)) return p;
+        }
+        return null;
     }
 
     // ---------- 全局代理（Clash 内核 + VpnService） ----------

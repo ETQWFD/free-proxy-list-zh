@@ -26,16 +26,16 @@
     }
   },
   {
-    "proxy": "http://176.44.205.181:8080",
+    "proxy": "http://8.213.37.17:8888",
     "protocol": "http",
-    "ip": "176.44.205.181",
-    "port": 8080,
+    "ip": "8.213.37.17",
+    "port": 8888,
     "https": false,
     "anonymity": "透明",
     "score": 1,
     "geolocation": {
       "country": "SA",
-      "city": "麦加"
+      "city": "利雅得"
     }
   }
 ]

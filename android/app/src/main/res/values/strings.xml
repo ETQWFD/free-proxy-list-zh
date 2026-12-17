@@ -27,5 +27,7 @@
     <string name="stop_proxy">停止代理</string>
     <string name="vpn_locked_banner">已锁定 · 全局代理运行中，点击取消代理</string>
     <string name="quality_filter">优质节点·数量</string>
+    <string name="auto_best">自动选最近</string>
+    <string name="app_bypass">应用黑名单</string>
     <string name="subscribe">订阅</string>
 </resources>

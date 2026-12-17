@@ -5,11 +5,11 @@
 <p align="center">
   <img src="https://img.shields.io/badge/每5分钟更新-通过-success">
   <br>
-  <a href="https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/all/data.txt"><img src="https://img.shields.io/badge/全部-13002-blue"></a>
-  <a href="https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/http/data.txt"><img src="https://img.shields.io/badge/http-4191-blue"></a>
-  <a href="https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/https/data.txt"><img src="https://img.shields.io/badge/https-1054-blue"></a>
-  <a href="https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks4/data.txt"><img src="https://img.shields.io/badge/socks4-1101-blue"></a>
-  <a href="https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks5/data.txt"><img src="https://img.shields.io/badge/socks5-6656-blue"></a>
+  <a href="https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/all/data.txt"><img src="https://img.shields.io/badge/全部-13680-blue"></a>
+  <a href="https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/http/data.txt"><img src="https://img.shields.io/badge/http-4527-blue"></a>
+  <a href="https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/https/data.txt"><img src="https://img.shields.io/badge/https-968-blue"></a>
+  <a href="https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks4/data.txt"><img src="https://img.shields.io/badge/socks4-1120-blue"></a>
+  <a href="https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks5/data.txt"><img src="https://img.shields.io/badge/socks5-7065-blue"></a>
   <br>
   <img src="https://img.shields.io/badge/平台-Android-3DDC84?logo=android&logoColor=white">
   <img src="https://img.shields.io/github/license/ETQWFD/free-proxy-list-zh">
@@ -22,14 +22,15 @@
 
 每隔 5 分钟，**Proxifly** 都会从互联网各处抓取最新鲜的免费代理，包括 **HTTP**、**HTTPS**、**SOCKS4** 和 **SOCKS5** 代理。
 
-> 最新一次更新中，Proxifly 从 **146** 个国家和地区找到了 **13002** 个可用代理（数据时间：2026-12-16 11:52，北京时间；原始时间戳：2026-12-16T03:52:22.216Z）。
+> 最新一次更新中，Proxifly 从 **147** 个国家和地区找到了 **13680** 个可用代理（数据时间：2026-12-18 04:24，北京时间；原始时间戳：2026-12-17T20:24:16.139Z）。
 
-> **项目说明**：本项目是 [proxifly/free-proxy-list](https://github.com/proxifly/free-proxy-list) 的非官方简体中文版，原项目采用 GPL-3.0 许可证。本仓库完成了四项工作：
+> **项目说明**：本项目是 [proxifly/free-proxy-list](https://github.com/proxifly/free-proxy-list) 的非官方简体中文版，原项目采用 GPL-3.0 许可证。本仓库完成了六项工作：
 > 1. 将 README、贡献指南、许可证参考译文与代理数据的中文可读字段本地化（匿名度、Unknown、常用城市名；无通用中文译名的偏远小镇保留原文）；
 > 2. 新增原生安卓客户端源码（`android/`），中文界面、内置离线数据；
 > 3. 集成 mihomo（Clash Meta）1.19.35 内核与 Android `VpnService`，可在节点卡片右侧一键启用真实全局代理；
 > 4. 新增真实测速后自动淘汰失效节点、按数量快速筛选优质节点（Top 25 / 50 / 100 / 自定义）与一键生成本地订阅链接（Clash Meta / sing-box / NekoBox 通用）；
-> 5. 提供可直接安装的 APK（`dist/free-proxy-list-zh-v1.4.0.apk`，并同步发布在 Releases）。
+> 5. 新增应用代理黑名单（勾选应用不经过 VPN、直接使用原网络）与「自动选最近」节点功能；
+> 6. 提供可直接安装的 APK（`dist/free-proxy-list-zh-v1.5.0.apk`，并同步发布在 Releases）。
 
 ## 📱 安卓客户端（新增）
 
@@ -37,13 +38,15 @@
 
 **主要功能：**
 
-- 📴 **离线可用**：安装包内置完整的最新中文代理数据（13002 条），首次打开即可直接筛选使用
+- 📴 **离线可用**：安装包内置完整的最新中文代理数据（13680 条），首次打开即可直接筛选使用
 - 🔎 **中文界面**：协议、匿名度、国家/地区、城市全部中文化展示
 - 🗂️ **多维筛选**：点击顶部协议卡片按 HTTP / HTTPS / SOCKS4 / SOCKS5 筛选；支持匿名度（透明 / 匿名 / 高匿）、仅 HTTPS、仅收藏、国家/地区选择器与关键词搜索
 - ⭐ **收藏与复制**：一键收藏常用代理，点击复制完整代理地址（如 `socks5://1.2.3.4:1080`）
 - ⚡ **真实 HTTPS 端到端测速**：单条「检测」与批量「测活」都会完整模拟手机访问 HTTPS 网站：连接代理 → 协议握手（HTTP 代理发送 `CONNECT host:443`；HTTPS 代理先与代理做 TLS 再 CONNECT；SOCKS4 / SOCKS5 建立到目标 443 的隧道）→ 通过隧道与目标站点完成 TLS 握手 → 请求 `cp.cloudflare.com/generate_204`（备用 `connectivitycheck.gstatic.com/generate_204`），只有拿到 HTTP 200/204 才判定可用；**HTTP 代理必须支持 CONNECT HTTPS 隧道**，只支持普通 HTTP 的代理会明确显示不可用及原因。显示的延迟包含建连、代理握手、CONNECT、目标 TLS 握手与首包响应，是真实可用的端到端延迟，不再是 TCP 端口延迟或纯 HTTP 延迟
 - ✅ **批量测活 + 淘汰失效节点 + 仅可用筛选**：批量检测当前筛选列表（可随时停止，最多 48 并发），每测完一个节点实时更新结果；测完后点「仅可用」只看真正可用的节点；**真实测速判定「不可用」的节点会自动从列表移除并持久化**，顶部协议统计与副标题同步只计算有效节点；同一批上游数据每 5 分钟重新同步时不会把已淘汰节点复活，原仓库数据时间戳变化时自动清空旧记录重新验证；应用重启后只信任最近 30 分钟内测出的可用结果。可在「关于 → 恢复失效节点」手动恢复被移除节点；批量检测期间自动暂停 5 分钟节点同步，避免检测被中断
 - 🏆 **优质节点 · 按数量快速筛选**：点击「优质节点·数量」可选 **Top 25 / Top 50 / Top 100 / 自定义数量（1–500）**；只保留已通过真实 HTTPS 测速的可用节点，按真实延迟从低到高排序（同延迟时评分高、支持 HTTPS 优先）；若当前可用结果不足，会先补齐差额再显示——**只检测尚未验证的节点，按随机顺序并发寻找，找到足够数量的可用节点后立即停止并显示结果**（无需等待整份列表测完），已测失效节点同步移除、未测节点保留，测速进度实时显示在结果栏
+- ⚡ **自动选最近 / 最低延迟节点**：点击「自动选最近」，优先按当前 SIM/系统地区扫描本地区及周边节点，并混入少量其他地区节点；用真实 HTTPS 端到端测速找到可用节点后自动选出延迟最低的一个并直接发起启用代理；已有近期测速结果且最低延迟 ≤1200 ms 时直接启用，无需等待重新测速；扫描进度与当前最佳延迟实时显示在结果栏，过程中可再次点击取消
+- 🛡️ **应用代理黑名单（分流放行）**：点击「应用黑名单」搜索并勾选不经过 VPN 的应用，这些应用直接使用手机原本网络；支持已安装应用列表搜索/勾选/清空/保存，使用 `VpnService.Builder.addDisallowedApplication` 生效；保存后若全局代理正在运行会自动用当前节点重启 VPN 使黑名单立即生效；本应用自身始终放行防止回环
 - 🔗 **一键生成订阅链接（导入其他客户端）**：点击「订阅」把当前筛选结果发布为手机本地订阅服务，随机 token 校验，提供三种格式：
   - **Clash Meta / Mihomo**：标准 Clash YAML 订阅（HTTP / HTTPS / SOCKS5；自动跳过 Clash 不支持的 SOCKS4 并提示数量）
   - **sing-box**：完整 JSON 配置（HTTP / HTTPS / SOCKS4 / SOCKS5 全协议支持，含 selector + URLTest 自动选优）
@@ -62,8 +65,8 @@
 **下载方式：**
 
 - 最新版：[Releases 页面](https://github.com/ETQWFD/free-proxy-list-zh/releases/latest)
-- 仓库内文件：[`dist/free-proxy-list-zh-v1.4.0.apk`](dist/free-proxy-list-zh-v1.4.0.apk)
-- 直链下载：<https://github.com/ETQWFD/free-proxy-list-zh/raw/main/dist/free-proxy-list-zh-v1.4.0.apk>
+- 仓库内文件：[`dist/free-proxy-list-zh-v1.5.0.apk`](dist/free-proxy-list-zh-v1.5.0.apk)
+- 直链下载：<https://github.com/ETQWFD/free-proxy-list-zh/raw/main/dist/free-proxy-list-zh-v1.5.0.apk>
 
 **从源码构建：**
 
@@ -84,7 +87,7 @@ ANDROID_HOME=/path/to/android-sdk ./gradlew assembleRelease
 * ⚡ 速度极快
 * 📝 每 5 分钟验证一次
 * 📓 按 **HTTP**、**HTTPS**、**SOCKS4**、**SOCKS5** 分类整理
-* 🌎 包含来自 **146** 个国家和地区的代理
+* 🌎 包含来自 **147** 个国家和地区的代理
 * 📦 提供 **.json**、**.txt**、**.csv** 与 **.yaml** 四种格式
 * 🔐 支持 HTTPS 连接
 * 😊 自动去重
@@ -119,12 +122,12 @@ ANDROID_HOME=/path/to/android-sdk ./gradlew assembleRelease
 
 | 类型 | 数量 | .json | .txt | .csv | .yaml |
 |------|------|-------|------|------|-------|
-| 全部代理 | 13002 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/all/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/all/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/all/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/all/data.yaml) |
-| HTTP 代理 | 4191 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/http/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/http/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/http/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/http/data.yaml) |
-| HTTPS 代理 | 1054 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/https/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/https/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/https/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/https/data.yaml) |
-| SOCKS4 代理 | 1101 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks4/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks4/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks4/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks4/data.yaml) |
-| SOCKS5 代理 | 6656 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks5/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks5/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks5/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks5/data.yaml) |
-| 美国代理（[查看更多国家/地区](https://github.com/ETQWFD/free-proxy-list-zh/tree/main/proxies/countries)） | 2924 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/countries/US/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/countries/US/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/countries/US/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/countries/US/data.yaml) |
+| 全部代理 | 13680 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/all/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/all/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/all/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/all/data.yaml) |
+| HTTP 代理 | 4527 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/http/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/http/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/http/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/http/data.yaml) |
+| HTTPS 代理 | 968 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/https/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/https/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/https/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/https/data.yaml) |
+| SOCKS4 代理 | 1120 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks4/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks4/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks4/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks4/data.yaml) |
+| SOCKS5 代理 | 7065 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks5/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks5/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks5/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/protocols/socks5/data.yaml) |
+| 美国代理（[查看更多国家/地区](https://github.com/ETQWFD/free-proxy-list-zh/tree/main/proxies/countries)） | 2961 | [JSON 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/countries/US/data.json) | [文本文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/countries/US/data.txt) | [CSV 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/countries/US/data.csv) | [YAML 文件](https://cdn.jsdelivr.net/gh/ETQWFD/free-proxy-list-zh@main/proxies/countries/US/data.yaml) |
 
 #### 其他分类代理
 

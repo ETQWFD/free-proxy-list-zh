@@ -1,5 +1,44 @@
 [
   {
+    "proxy": "socks5://170.80.19.146:1080",
+    "protocol": "socks5",
+    "ip": "170.80.19.146",
+    "port": 1080,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "NI",
+      "city": "马那瓜"
+    }
+  },
+  {
+    "proxy": "socks5://170.80.16.19:1080",
+    "protocol": "socks5",
+    "ip": "170.80.16.19",
+    "port": 1080,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "NI",
+      "city": "马那瓜"
+    }
+  },
+  {
+    "proxy": "socks4://170.80.16.67:1080",
+    "protocol": "socks4",
+    "ip": "170.80.16.67",
+    "port": 1080,
+    "https": false,
+    "anonymity": "透明",
+    "score": 1,
+    "geolocation": {
+      "country": "NI",
+      "city": "马那瓜"
+    }
+  },
+  {
     "proxy": "socks5://170.80.16.69:1080",
     "protocol": "socks5",
     "ip": "170.80.16.69",
