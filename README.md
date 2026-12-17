@@ -30,7 +30,7 @@
 > 3. 集成 mihomo（Clash Meta）1.19.35 内核与 Android `VpnService`，可在节点卡片右侧一键启用真实全局代理；
 > 4. 新增真实测速后自动淘汰失效节点、按数量快速筛选优质节点（Top 25 / 50 / 100 / 自定义）与一键生成本地订阅链接（Clash Meta / sing-box / NekoBox 通用）；
 > 5. 新增应用代理黑名单（勾选应用不经过 VPN、直接使用原网络）与「自动选最近」节点功能；
-> 6. 提供可直接安装的 APK（`dist/free-proxy-list-zh-v1.5.0.apk`，并同步发布在 Releases）。
+> 6. 提供可直接安装的 APK（`dist/free-proxy-list-zh-v1.5.1.apk`，并同步发布在 Releases）。
 
 ## 📱 安卓客户端（新增）
 
@@ -65,8 +65,8 @@
 **下载方式：**
 
 - 最新版：[Releases 页面](https://github.com/ETQWFD/free-proxy-list-zh/releases/latest)
-- 仓库内文件：[`dist/free-proxy-list-zh-v1.5.0.apk`](dist/free-proxy-list-zh-v1.5.0.apk)
-- 直链下载：<https://github.com/ETQWFD/free-proxy-list-zh/raw/main/dist/free-proxy-list-zh-v1.5.0.apk>
+- 仓库内文件：[`dist/free-proxy-list-zh-v1.5.1.apk`](dist/free-proxy-list-zh-v1.5.1.apk)
+- 直链下载：<https://github.com/ETQWFD/free-proxy-list-zh/raw/main/dist/free-proxy-list-zh-v1.5.1.apk>
 
 **从源码构建：**
 

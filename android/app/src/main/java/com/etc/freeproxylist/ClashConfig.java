@@ -19,7 +19,7 @@ final class ClashConfig {
         if (dnsPort <= 0 || dnsPort > 65535) {
             throw new IllegalArgumentException("本地 DNS 端口无效");
         }
-        return "# 免费代理列表 v1.5.0 · Clash（mihomo）内核自动生成配置\n"
+        return "# 免费代理列表 v1.5.1 · Clash（mihomo）内核自动生成配置\n"
                 + "mixed-port: 0\n"
                 + "allow-lan: false\n"
                 + "bind-address: 127.0.0.1\n"

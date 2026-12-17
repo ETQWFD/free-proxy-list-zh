@@ -124,21 +124,16 @@ public class ProxyVpnService extends VpnService {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null) {
-            stopSelf();
+            requestStop(null, startId);
             return START_NOT_STICKY;
         }
         String action = intent.getAction();
         if (ACTION_STOP.equals(action)) {
-            generation.incrementAndGet();
-            worker.execute(() -> {
-                stopInternal(null);
-                stopForegroundCompat();
-                stopSelf();
-            });
+            requestStop(null, startId);
             return START_NOT_STICKY;
         }
         if (!ACTION_START.equals(action)) {
-            stopSelf();
+            requestStop(null, startId);
             return START_NOT_STICKY;
         }
 
@@ -148,7 +143,7 @@ public class ProxyVpnService extends VpnService {
         final int port = intent.getIntExtra(EXTRA_PORT, 0);
         final String label = safe(intent.getStringExtra(EXTRA_LABEL));
         if (proxyKey.isEmpty() || ip.isEmpty() || port <= 0 || port > 65535) {
-            stopSelf();
+            requestStop("代理参数无效", startId);
             return START_NOT_STICKY;
         }
 
@@ -165,13 +160,15 @@ public class ProxyVpnService extends VpnService {
 
     @Override
     public void onRevoke() {
-        generation.incrementAndGet();
-        worker.execute(() -> {
-            stopInternal("VPN 已被系统或其他应用断开");
-            stopForegroundCompat();
-            stopSelf();
-        });
+        requestStop("VPN 已被系统或其他应用断开", -1);
         super.onRevoke();
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        // 用户从最近任务划掉应用时，立即结束后台代理，避免通知、VPN 与进程残留。
+        requestStop(null, -1);
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override
@@ -182,9 +179,34 @@ public class ProxyVpnService extends VpnService {
         }
         sRunning = false;
         clearActivePrefs();
+        stopForegroundCompat();
         if (notificationManager != null) notificationManager.cancel(NOTIFY_ID);
         if (worker != null) worker.shutdownNow();
         super.onDestroy();
+    }
+
+    /**
+     * 立即撤销界面与通知状态，再在后台线程彻底关闭 TUN、内核、本地中继并停止服务。
+     * 即使启动流程仍在排队，generation 递增也会让旧的启动任务在检查点自行清理退出。
+     */
+    private void requestStop(final String reason, final int stopId) {
+        generation.incrementAndGet();
+        sRunning = false;
+        clearActivePrefs();
+        stopForegroundCompat();
+        if (notificationManager != null) notificationManager.cancel(NOTIFY_ID);
+        notifyState(false, reason);
+        if (worker == null || worker.isShutdown()) {
+            synchronized (lock) {
+                teardownLocked();
+            }
+            if (stopId > 0) stopSelf(stopId); else stopSelf();
+            return;
+        }
+        worker.execute(() -> {
+            stopInternal(reason);
+            if (stopId > 0) stopSelf(stopId); else stopSelf();
+        });
     }
 
     private void startInternal(int gen, String proxyKey, String protocol, String ip, int port, String label) {
@@ -337,8 +359,10 @@ public class ProxyVpnService extends VpnService {
             teardownLocked();
             clearActivePrefs();
         }
-        notifyState(false, reason == null ? null : "");
+        sRunning = false;
+        stopForegroundCompat();
         if (notificationManager != null) notificationManager.cancel(NOTIFY_ID);
+        notifyState(false, reason);
     }
 
     private void clearActivePrefs() {
@@ -433,7 +457,7 @@ public class ProxyVpnService extends VpnService {
             if (info.versionName != null) return info.versionName;
         } catch (Exception ignored) {
         }
-        return "1.5.0";
+        return "1.5.1";
     }
 
     private static String safe(String value) {

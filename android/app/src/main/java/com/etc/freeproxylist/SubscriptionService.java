@@ -159,6 +159,12 @@ public class SubscriptionService extends Service {
     }
 
     @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        stopInternal();
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
     public void onDestroy() {
         if (server != null) {
             server.stop();
@@ -166,6 +172,8 @@ public class SubscriptionService extends Service {
         }
         sRunning = false;
         sPort = 0;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(KEY_PORT).apply();
+        stopForegroundCompat();
         if (notificationManager != null) notificationManager.cancel(NOTIFY_ID);
         super.onDestroy();
     }

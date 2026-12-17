@@ -22,7 +22,7 @@
 |------|------|
 | 应用名称 | 免费代理列表 |
 | 应用 ID | `com.etc.freeproxylist` |
-| 版本 | 1.5.0（versionCode 10500） |
+| 版本 | 1.5.1（versionCode 10501） |
 | 最低系统 | Android 6.0（API 23），已适配 Android 10 与 Android 15 |
 | 目标 SDK | 35 |
 | 语言 | Java + Go（mihomo 原生内核 + JNI 桥接） |
@@ -75,12 +75,12 @@ export ANDROID_HOME=/path/to/android-sdk
 # 产物：app/build/outputs/apk/release/app-release.apk
 ```
 
-也可直接使用已发布的 APK：仓库 `dist/free-proxy-list-zh-v1.5.0.apk` 或 Releases 页面。
+也可直接使用已发布的 APK：仓库 `dist/free-proxy-list-zh-v1.5.1.apk` 或 Releases 页面。
 
 ## 发布新版本（应用内自动更新）
 
 1. 修改 `app/build.gradle` 的 `versionCode`（规则：`major*10000 + minor*100 + patch`）与 `versionName`；
-2. 构建签名 APK，上传到本仓库 GitHub Release（标签如 `v1.5.0`）；
+2. 构建签名 APK，上传到本仓库 GitHub Release（标签如 `v1.5.1`）；
 3. 更新仓库根目录 `version.json` 的 `versionCode`、`versionName`、`apkUrl`、`size`、`sha256` 与更新说明。
 
 客户端会优先读取 `version.json`，发现 `versionCode` 大于当前版本时自动下载并校验安装。
@@ -93,7 +93,7 @@ export ANDROID_HOME=/path/to/android-sdk
 ./gradlew testDebugUnitTest
 ```
 
-当前共 53 项测试，覆盖数据加载与筛选、真实延迟与健康记录、优质节点快速扫描、失效节点清理与恢复、自动选最近（缓存最快直启 / 真实测速选最低延迟）、应用黑名单选择与持久化、订阅生成与本地服务、Clash 配置、VPN 服务流程与自更新校验。
+当前共 55 项测试，覆盖数据加载与筛选、真实延迟与健康记录、优质节点快速扫描、失效节点清理与恢复、自动选最近（缓存最快直启 / 真实测速选最低延迟）、应用黑名单选择与持久化、订阅生成与本地服务、Clash 配置、VPN 服务启动/取消/任务移除清理与自更新校验。
 
 ## 签名说明
 

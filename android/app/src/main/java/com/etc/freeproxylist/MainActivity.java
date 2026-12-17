@@ -1727,11 +1727,16 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
 
     private void stopSubscriptionService() {
         try {
-            Intent i = new Intent(this, SubscriptionService.class)
-                    .setAction(SubscriptionService.ACTION_STOP);
-            startService(i);
+            if (SubscriptionService.isRunning()) {
+                Intent i = new Intent(this, SubscriptionService.class)
+                        .setAction(SubscriptionService.ACTION_STOP);
+                startService(i);
+            } else {
+                stopService(new Intent(this, SubscriptionService.class));
+            }
             toast("已停止订阅服务");
         } catch (Exception e) {
+            stopService(new Intent(this, SubscriptionService.class));
             toast("停止订阅服务失败：" + e.getMessage());
         }
     }
@@ -2574,15 +2579,61 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     }
 
     private void stopVpnService() {
+        final String stoppingKey = activeVpnProxyKey;
         pendingProxyForVpn = null;
         pendingVpnProxyKey = null;
+        activeVpnProxyKey = null;
+        if (adapter != null) adapter.setProxyStates(null, null);
+        if (tvVpnStatus != null) tvVpnStatus.setVisibility(View.GONE);
         try {
-            Intent i = new Intent(this, ProxyVpnService.class)
-                    .setAction(ProxyVpnService.ACTION_STOP);
-            startService(i);
-            toast("正在取消该节点的代理…");
+            if (ProxyVpnService.isRunning()) {
+                Intent i = new Intent(this, ProxyVpnService.class)
+                        .setAction(ProxyVpnService.ACTION_STOP);
+                startService(i);
+                toast("正在取消该节点的代理…");
+                // 兜底：若 1.5 秒后同一节点仍处于运行态，直接销毁服务（onDestroy 会同步关闭 TUN/内核）。
+                mainHandler.postDelayed(() -> {
+                    if (ProxyVpnService.isRunning()
+                            && stoppingKey != null
+                            && stoppingKey.equals(ProxyVpnService.activeProxyKey(MainActivity.this))) {
+                        stopService(new Intent(MainActivity.this, ProxyVpnService.class));
+                        refreshVpnState();
+                    }
+                }, 1500L);
+            } else {
+                stopService(new Intent(this, ProxyVpnService.class));
+                ProxyVpnService.clearStaleStateIfNotRunning(this);
+                refreshVpnState();
+                toast("代理已停止");
+            }
         } catch (Exception e) {
+            stopService(new Intent(this, ProxyVpnService.class));
+            refreshVpnState();
             toast("取消代理失败：" + e.getMessage());
+        }
+    }
+
+    /** 用户返回键退出或划掉任务关闭程序时，停止所有前台服务并撤销 VPN，避免后台残留。 */
+    private void stopBackgroundServicesOnExit() {
+        Context app = getApplicationContext();
+        try {
+            if (ProxyVpnService.isRunning()) {
+                app.startService(new Intent(app, ProxyVpnService.class)
+                        .setAction(ProxyVpnService.ACTION_STOP));
+            } else {
+                app.stopService(new Intent(app, ProxyVpnService.class));
+            }
+            ProxyVpnService.clearStaleStateIfNotRunning(app);
+        } catch (Exception ignored) {
+        }
+        try {
+            if (SubscriptionService.isRunning()) {
+                app.startService(new Intent(app, SubscriptionService.class)
+                        .setAction(SubscriptionService.ACTION_STOP));
+            } else {
+                app.stopService(new Intent(app, SubscriptionService.class));
+            }
+        } catch (Exception ignored) {
         }
     }
 
@@ -2712,6 +2763,10 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
 
     @Override
     protected void onDestroy() {
+        boolean exiting = isFinishing();
+        if (exiting) {
+            stopBackgroundServicesOnExit();
+        }
         super.onDestroy();
         if (vpnReceiverRegistered) {
             try {
