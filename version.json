@@ -1,8 +1,8 @@
 {
-  "versionCode": 10501,
-  "versionName": "1.5.1",
-  "apkUrl": "https://github.com/ETQWFD/free-proxy-list-zh/releases/download/v1.5.1/free-proxy-list-zh-v1.5.1.apk",
-  "sha256": "be1f7181cad78b8fd17cfbdef448b05e817973442bb097dfa4287126f7170392",
-  "size": 40084317,
-  "notes": "1. 修复关闭代理后状态残留：点击「取消代理」或通知栏「停止代理」时立即清除活动节点状态与前台通知，再彻底关闭 TUN、Clash 内核、本地中继并停止服务；\n2. 修复关闭程序后代理仍在运行：按返回键退出应用或从最近任务划掉应用时，自动停止全局 VPN、本地订阅服务并撤销通知，不再后台残留；\n3. 新增取消代理兜底：若 1.5 秒内服务仍未停止，直接销毁 ProxyVpnService 并同步清理 TUN/内核；服务销毁时统一取消通知并释放前台状态；\n4. 系统或其他应用断开 VPN（onRevoke）时同样立即清理状态并提示；本地订阅服务在任务移除/销毁时同步关闭端口与通知；\n5. 新增取消代理与任务移除清理专项测试，共 55 项单元测试全部通过。"
+  "versionCode": 10600,
+  "versionName": "1.6.0",
+  "apkUrl": "https://github.com/ETQWFD/free-proxy-list-zh/releases/download/v1.6.0/free-proxy-list-zh-v1.6.0.apk",
+  "sha256": "6f6813376009d756c554224fde4bf1a4bcdb3a33fb40589d6a05b60d32964551",
+  "size": 40093877,
+  "notes": "1. 订阅内核格式补全：Clash Meta / Mihomo 生成完整 YAML（mixed/socks 端口、DNS、PROXY 节点选择 / AUTO 自动测速 / FALLBACK 故障转移三个策略组、内网与国内直连规则、GEOIP 分流）；sing-box 生成完整 JSON（混合入站 127.0.0.1:2080 + TUN 入站、proxy 选择器 + auto URLTest 自动测速、私有地址直连）；NekoBox / 通用 Base64 链接新增 /nekobox 别名，导入其他客户端即可直接使用；\n2. 新增「导入我的配置」：可导入自己的 Clash(mihomo) YAML、sing-box JSON 或分享链接文件，自动解析 HTTP / HTTPS / SOCKS4 / SOCKS5 节点并排在订阅最前面，跳过 ss / vmess / trojan 等内置内核不支持的协议并提示数量；\n3. 新增自定义节点管理：在订阅弹窗里查看、启用、删除、清空自定义节点；原始配置文件同时原样托管到 /custom 链接，可导出或交给对应内核的客户端直接下载使用；\n4. 代理账号密码认证：本地 SOCKS5 中继、VPN 启用、真实 HTTPS 测速与三种订阅输出均支持 HTTP Basic、SOCKS5 用户名密码与 SOCKS4 userid，导入的私有代理可以直接启用；\n5. 新增 15 项专项测试（自定义配置解析、自定义节点持久化与订阅合并、代理认证中继、完整配置结构），共 70 项单元测试全部通过。"
 }

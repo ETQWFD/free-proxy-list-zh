@@ -49,9 +49,16 @@ public class SubscriptionBuilderTest {
         assertTrue(yaml.contains("tls: true"));
         assertTrue(yaml.contains("skip-cert-verify: true"));
         assertTrue(yaml.contains("type: socks5"));
-        assertTrue(yaml.contains("udp: false"));
+        assertTrue(yaml.contains("udp: true"));
         assertTrue(yaml.contains("proxy-groups:"));
         assertTrue(yaml.contains("name: \"PROXY\""));
+        assertTrue(yaml.contains("name: \"AUTO\""));
+        assertTrue(yaml.contains("type: url-test"));
+        assertTrue(yaml.contains("name: \"FALLBACK\""));
+        assertTrue(yaml.contains("type: fallback"));
+        assertTrue(yaml.contains("dns:"));
+        assertTrue(yaml.contains("enhanced-mode: redir-host"));
+        assertTrue(yaml.contains("GEOIP,CN,DIRECT"));
         assertTrue(yaml.contains("MATCH,PROXY"));
         // Clash 分组引用必须与节点名一致
         assertTrue(yaml.contains("      - \"01-US-http-1.2.3.4-8080\""));
@@ -65,7 +72,7 @@ public class SubscriptionBuilderTest {
         String yaml = SubscriptionBuilder.buildClashYaml(only);
         assertEquals(0, SubscriptionBuilder.clashCompatibleCount(only));
         assertTrue(yaml.contains("proxies: []"));
-        assertTrue(yaml.contains("- DIRECT"));
+        assertTrue(yaml.contains("\"DIRECT\""));
         assertTrue(yaml.contains("MATCH,PROXY"));
     }
 
@@ -125,5 +132,55 @@ public class SubscriptionBuilderTest {
         assertTrue(lines[1].startsWith("https://5.6.7.8:443#02-DE-https-5.6.7.8-443"));
         assertTrue(lines[2].startsWith("socks4://9.9.9.9:1080#03-FR-socks4-9.9.9.9-1080"));
         assertTrue(lines[3].startsWith("socks5://10.0.0.1:1081#04-JP-socks5-10.0.0.1-1081"));
+    }
+
+
+    @Test
+    public void credentialsAreExportedToAllFormats() throws Exception {
+        List<Proxy> nodes = new ArrayList<>();
+        nodes.add(new Proxy("socks5://u1:p1@7.7.7.7:1080", "socks5", "7.7.7.7", 1080,
+                true, "自定义", 0, "ZZ", "自定义节点", "我的私有节点", "u1", "p1"));
+        nodes.add(new Proxy("http://u2:p2@8.8.8.8:8080", "http", "8.8.8.8", 8080,
+                true, "自定义", 0, "ZZ", "自定义节点", "公司代理", "u2", "p2"));
+        String yaml = SubscriptionBuilder.buildClashYaml(nodes);
+        assertTrue(yaml.contains("username: \"u1\""));
+        assertTrue(yaml.contains("password: \"p1\""));
+        assertTrue(yaml.contains("username: \"u2\""));
+
+        JSONObject root = new JSONObject(SubscriptionBuilder.buildSingBoxJson(nodes));
+        JSONArray outbounds = root.getJSONArray("outbounds");
+        boolean socksAuth = false, httpAuth = false;
+        for (int i = 0; i < outbounds.length(); i++) {
+            JSONObject o = outbounds.getJSONObject(i);
+            if ("socks".equals(o.optString("type")) && "u1".equals(o.optString("username"))) socksAuth = true;
+            if ("http".equals(o.optString("type")) && "u2".equals(o.optString("username"))) httpAuth = true;
+        }
+        assertTrue(socksAuth);
+        assertTrue(httpAuth);
+
+        String links = new String(Base64.decode(SubscriptionBuilder.buildShareLinksBase64(nodes),
+                Base64.DEFAULT), StandardCharsets.UTF_8);
+        assertTrue(links.contains("socks5://u1:p1@7.7.7.7:1080"));
+        assertTrue(links.contains("http://u2:p2@8.8.8.8:8080"));
+    }
+
+    @Test
+    public void singBoxHasTunInboundAndPrivateRule() throws Exception {
+        JSONObject root = new JSONObject(SubscriptionBuilder.buildSingBoxJson(sampleNodes()));
+        JSONArray inbounds = root.getJSONArray("inbounds");
+        boolean tun = false, mixed = false;
+        for (int i = 0; i < inbounds.length(); i++) {
+            JSONObject o = inbounds.getJSONObject(i);
+            if ("tun".equals(o.optString("type"))) {
+                tun = true;
+                assertTrue(o.optBoolean("auto_route"));
+            }
+            if ("mixed".equals(o.optString("type"))) mixed = true;
+        }
+        assertTrue(tun);
+        assertTrue(mixed);
+        JSONArray rules = root.getJSONObject("route").getJSONArray("rules");
+        assertTrue(rules.getJSONObject(0).optBoolean("ip_is_private"));
+        assertEquals("direct", rules.getJSONObject(0).optString("outbound"));
     }
 }

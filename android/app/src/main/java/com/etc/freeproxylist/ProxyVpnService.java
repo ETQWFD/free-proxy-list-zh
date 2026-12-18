@@ -48,6 +48,8 @@ public class ProxyVpnService extends VpnService {
     public static final String EXTRA_IP = "ip";
     public static final String EXTRA_PORT = "port";
     public static final String EXTRA_LABEL = "label";
+    public static final String EXTRA_USER = "proxy_user";
+    public static final String EXTRA_PASS = "proxy_pass";
     public static final String EXTRA_ACTIVE = "active";
     public static final String EXTRA_ERROR = "error";
 
@@ -142,6 +144,8 @@ public class ProxyVpnService extends VpnService {
         final String ip = safe(intent.getStringExtra(EXTRA_IP));
         final int port = intent.getIntExtra(EXTRA_PORT, 0);
         final String label = safe(intent.getStringExtra(EXTRA_LABEL));
+        final String user = safe(intent.getStringExtra(EXTRA_USER));
+        final String pass = safe(intent.getStringExtra(EXTRA_PASS));
         if (proxyKey.isEmpty() || ip.isEmpty() || port <= 0 || port > 65535) {
             requestStop("代理参数无效", startId);
             return START_NOT_STICKY;
@@ -154,7 +158,7 @@ public class ProxyVpnService extends VpnService {
         startForegroundCompat(buildNotification("正在启动代理…", "正在加载 Clash 内核", false));
         notifyState(false, null);
 
-        worker.execute(() -> startInternal(gen, proxyKey, protocol, ip, port, label));
+        worker.execute(() -> startInternal(gen, proxyKey, protocol, ip, port, label, user, pass));
         return START_NOT_STICKY;
     }
 
@@ -209,7 +213,8 @@ public class ProxyVpnService extends VpnService {
         });
     }
 
-    private void startInternal(int gen, String proxyKey, String protocol, String ip, int port, String label) {
+    private void startInternal(int gen, String proxyKey, String protocol, String ip, int port,
+                               String label, String user, String pass) {
         synchronized (lock) {
             if (gen != generation.get()) {
                 return;
@@ -222,7 +227,8 @@ public class ProxyVpnService extends VpnService {
                 if (!ClashCore.load()) {
                     throw new IOException("Clash 内核加载失败：当前设备架构不受支持");
                 }
-                newRelay = new LocalProxyRelay(protocol, ip, port);
+                newRelay = new LocalProxyRelay(protocol, ip, port,
+                        user == null || user.isEmpty() ? null : user, pass);
                 int relayPort = newRelay.start();
                 relay = newRelay;
                 int dnsPort = findFreeLoopbackPort();
@@ -457,7 +463,7 @@ public class ProxyVpnService extends VpnService {
             if (info.versionName != null) return info.versionName;
         } catch (Exception ignored) {
         }
-        return "1.5.1";
+        return "1.6.0";
     }
 
     private static String safe(String value) {

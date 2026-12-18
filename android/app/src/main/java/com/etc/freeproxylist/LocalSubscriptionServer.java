@@ -146,10 +146,21 @@ public final class LocalSubscriptionServer {
                 file = FILE_SINGBOX;
                 ctype = "application/json; charset=utf-8";
                 filename = "free-proxy-zh-singbox.json";
-            } else if ("links".equals(format) || "base64".equals(format) || "v2rayn".equals(format)) {
+            } else if ("links".equals(format) || "base64".equals(format) || "v2rayn".equals(format)
+                    || "nekobox".equals(format)) {
                 file = FILE_LINKS;
                 ctype = "text/plain; charset=utf-8";
                 filename = "free-proxy-zh-links.txt";
+            } else if ("custom".equals(format) || "raw".equals(format) || "mine".equals(format)) {
+                String[] raw = findCustomRaw();
+                if (raw == null) {
+                    respond(out, 404, "text/plain; charset=utf-8", null,
+                            "尚未导入自定义配置".getBytes(StandardCharsets.UTF_8), "HEAD".equals(method));
+                    return;
+                }
+                file = raw[0];
+                ctype = raw[1];
+                filename = raw[2];
             } else {
                 respond(out, 404, "text/plain; charset=utf-8", null, "Not Found".getBytes(StandardCharsets.UTF_8), "HEAD".equals(method));
                 return;
@@ -164,6 +175,31 @@ public final class LocalSubscriptionServer {
             return;
         }
         respond(out, 404, "text/plain; charset=utf-8", null, "Not Found".getBytes(StandardCharsets.UTF_8), "HEAD".equals(method));
+    }
+
+    /** 查找订阅目录里原样托管的用户配置，返回 {文件名, Content-Type, 下载文件名}。 */
+    private String[] findCustomRaw() {
+        File[] files = contentDir.listFiles();
+        if (files == null) return null;
+        for (File f : files) {
+            String name = f.getName();
+            if (!name.startsWith("custom.") || !f.isFile() || f.length() == 0) continue;
+            String ext = name.substring(name.indexOf('.') + 1).toLowerCase(Locale.ROOT);
+            String ctype;
+            String download;
+            if ("json".equals(ext)) {
+                ctype = "application/json; charset=utf-8";
+                download = "my-custom-singbox.json";
+            } else if ("yaml".equals(ext) || "yml".equals(ext)) {
+                ctype = "text/yaml; charset=utf-8";
+                download = "my-custom-clash.yaml";
+            } else {
+                ctype = "text/plain; charset=utf-8";
+                download = "my-custom-config.txt";
+            }
+            return new String[]{name, ctype, download};
+        }
+        return null;
     }
 
     private static void respond(OutputStream out, int code, String contentType, String filename,

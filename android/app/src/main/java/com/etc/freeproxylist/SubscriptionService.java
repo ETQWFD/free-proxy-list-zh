@@ -80,16 +80,62 @@ public class SubscriptionService extends Service {
         return t;
     }
 
-    /** 把当前筛选好的节点写入订阅目录（clash/singbox/links 三个文件）。 */
+    /**
+     * 把当前筛选好的节点写入订阅目录（clash/singbox/links 三个文件），
+     * 并自动合并用户导入的自定义节点、托管用户导入的原始配置文件。
+     */
     public static void publish(Context context, List<Proxy> nodes) throws Exception {
         File dir = contentDir(context);
         if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建订阅目录");
+        List<Proxy> merged = mergeCustomNodes(context, nodes);
         writeString(new File(dir, LocalSubscriptionServer.FILE_CLASH),
-                SubscriptionBuilder.buildClashYaml(nodes));
+                SubscriptionBuilder.buildClashYaml(merged));
         writeString(new File(dir, LocalSubscriptionServer.FILE_SINGBOX),
-                SubscriptionBuilder.buildSingBoxJson(nodes));
+                SubscriptionBuilder.buildSingBoxJson(merged));
         writeString(new File(dir, LocalSubscriptionServer.FILE_LINKS),
-                SubscriptionBuilder.buildShareLinksBase64(nodes));
+                SubscriptionBuilder.buildShareLinksBase64(merged));
+        publishRawConfig(context, dir);
+    }
+
+    /** 自定义节点排在最前，其余节点按原顺序拼接，按 key 去重。 */
+    public static List<Proxy> mergeCustomNodes(Context context, List<Proxy> nodes) {
+        java.util.LinkedHashMap<String, Proxy> uniq = new java.util.LinkedHashMap<>();
+        for (Proxy p : CustomNodesStore.load(context)) {
+            if (p != null) uniq.put(p.key(), p);
+        }
+        if (nodes != null) {
+            for (Proxy p : nodes) {
+                if (p != null) uniq.put(p.key(), p);
+            }
+        }
+        return new java.util.ArrayList<>(uniq.values());
+    }
+
+    /** 把用户导入的原始配置复制到订阅目录，供 /custom 原样下载。 */
+    private static void publishRawConfig(Context context, File dir) {
+        File[] existing = dir.listFiles();
+        if (existing != null) {
+            for (File f : existing) {
+                if (f.getName().startsWith("custom.")) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
+            }
+        }
+        File raw = CustomNodesStore.rawFile(context);
+        if (raw == null || !raw.isFile()) return;
+        String name = raw.getName();
+        int dot = name.lastIndexOf('.');
+        String ext = dot >= 0 ? name.substring(dot) : ".txt";
+        File target = new File(dir, "custom" + ext);
+        try (java.io.FileInputStream in = new java.io.FileInputStream(raw);
+             FileOutputStream out = new FileOutputStream(target)) {
+            byte[] buf = new byte[16 * 1024];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            out.flush();
+        } catch (IOException ignored) {
+        }
     }
 
     private static void writeString(File f, String content) throws IOException {

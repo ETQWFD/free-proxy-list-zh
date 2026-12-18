@@ -120,6 +120,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     private static final int REQUEST_VPN_PERMISSION = 2001;
     private static final int REQUEST_NOTIFICATION_PERMISSION = 2002;
     private static final int REQUEST_BATTERY_OPTIMIZATION = 2003;
+    private static final int REQUEST_IMPORT_CONFIG = 2004;
     static final int MAX_QUALITY_LIMIT = 500;
     /** 自动选最近：找到 3 个真实可用节点后提前停止，并从中选真实延迟最低的一个。 */
     static final int AUTO_BEST_MIN_ALIVE = 3;
@@ -252,6 +253,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     private boolean vpnReceiverRegistered;
     // 本地订阅状态
     private boolean subscriptionReceiverRegistered;
+    private AlertDialog customDialog;
     private boolean pendingShowSubscriptionDialog;
     private final List<Proxy> lastSubscriptionNodes = new ArrayList<>();
     private final BroadcastReceiver subscriptionStateReceiver = new BroadcastReceiver() {
@@ -664,7 +666,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
             conn.setConnectTimeout(8000);
             conn.setReadTimeout(20000);
             conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.5 (Android)");
+            conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.6 (Android)");
             conn.setRequestProperty("Accept", "application/json,text/plain,*/*");
             conn.setRequestProperty("Cache-Control", "no-cache");
             int code = conn.getResponseCode();
@@ -1511,8 +1513,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
 
     private void startSubscriptionFlow() {
         if (!dataReady) return;
-        if (filtered.isEmpty()) {
-            toast("当前没有可生成订阅的节点，请调整筛选条件");
+        if (filtered.isEmpty() && CustomNodesStore.load(this).isEmpty()) {
+            toast("当前没有可生成订阅的节点，请调整筛选条件或先导入自己的配置");
             return;
         }
         final List<Proxy> nodes = new ArrayList<>(filtered);
@@ -1576,8 +1578,10 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         final String baseLan = lanIp == null ? null : "http://" + lanIp + ":" + port + "/sub/" + token;
 
         final List<Proxy> nodes = new ArrayList<>(lastSubscriptionNodes);
-        final int total = nodes.size();
-        final int clashCount = SubscriptionBuilder.clashCompatibleCount(nodes);
+        final List<Proxy> customNodes = CustomNodesStore.load(this);
+        final List<Proxy> mergedNodes = SubscriptionService.mergeCustomNodes(this, nodes);
+        final int total = mergedNodes.size();
+        final int clashCount = SubscriptionBuilder.clashCompatibleCount(mergedNodes);
         final int clashSkipped = total - clashCount;
 
         ScrollView scroll = new ScrollView(this);
@@ -1586,7 +1590,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         root.setPadding(dp(20), dp(8), dp(20), dp(8));
 
         TextView summary = new TextView(this);
-        String summaryText = "已发布 " + formatCount(total) + " 个节点到本地订阅服务\n"
+        String summaryText = "已发布 " + formatCount(total) + " 个节点到本地订阅服务"
+                + (customNodes.isEmpty() ? "" : "（含自定义节点 " + formatCount(customNodes.size()) + " 个）") + "\n"
                 + "Clash Meta / Mihomo：兼容 " + formatCount(clashCount) + " 个"
                 + (clashSkipped > 0 ? "（自动跳过 Clash 不支持的 SOCKS4 节点 " + formatCount(clashSkipped) + " 个）" : "") + "\n"
                 + "sing-box / NekoBox 通用：全部 " + formatCount(total) + " 个";
@@ -1612,6 +1617,8 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         tipLp.topMargin = dp(8);
         root.addView(tip, tipLp);
 
+        addCustomConfigSection(root, baseLocal, baseLan);
+
         addSubscriptionSection(root, "Clash Meta / Mihomo 订阅",
                 "导入 Clash Meta、Clash Verge、Mihomo 等客户端（HTTP / HTTPS / SOCKS5，SOCKS4 自动跳过）：",
                 baseLocal + "/clash", baseLan == null ? null : baseLan + "/clash");
@@ -1635,6 +1642,16 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
         exportRow.addView(makeDialogAction("导出 Clash 文件", v -> shareSubscriptionFile("clash")));
         exportRow.addView(makeDialogAction("导出 sing-box 文件", v -> shareSubscriptionFile("singbox")));
         root.addView(exportRow);
+
+        LinearLayout exportRow2 = new LinearLayout(this);
+        exportRow2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams exportLp2 = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        exportLp2.topMargin = dp(6);
+        exportRow2.setLayoutParams(exportLp2);
+        exportRow2.addView(makeDialogAction("导出 NekoBox 链接", v -> shareSubscriptionFile("links")));
+        exportRow2.addView(makeDialogAction("导出我的配置", v -> shareSubscriptionFile("custom")));
+        root.addView(exportRow2);
 
         scroll.addView(root);
         new MaterialAlertDialogBuilder(this)
@@ -1742,15 +1759,38 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     }
 
     private void shareSubscriptionFile(final String format) {
-        final boolean clash = "clash".equals(format);
         ioExecutor.execute(() -> {
             try {
                 File dir = new File(getCacheDir(), "export");
                 if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建导出目录");
-                File src = new File(SubscriptionService.contentDir(this),
-                        clash ? LocalSubscriptionServer.FILE_CLASH : LocalSubscriptionServer.FILE_SINGBOX);
-                if (!src.isFile()) throw new IOException("订阅文件尚未生成");
-                File out = new File(dir, clash ? "free-proxy-zh-clash.yaml" : "free-proxy-zh-singbox.json");
+                File src;
+                String outName;
+                String mime;
+                String subject;
+                if ("clash".equals(format)) {
+                    src = new File(SubscriptionService.contentDir(this), LocalSubscriptionServer.FILE_CLASH);
+                    outName = "free-proxy-zh-clash.yaml";
+                    mime = "text/plain";
+                    subject = "Clash Meta 订阅";
+                } else if ("singbox".equals(format)) {
+                    src = new File(SubscriptionService.contentDir(this), LocalSubscriptionServer.FILE_SINGBOX);
+                    outName = "free-proxy-zh-singbox.json";
+                    mime = "application/json";
+                    subject = "sing-box 订阅";
+                } else if ("links".equals(format)) {
+                    src = new File(SubscriptionService.contentDir(this), LocalSubscriptionServer.FILE_LINKS);
+                    outName = "free-proxy-zh-links.txt";
+                    mime = "text/plain";
+                    subject = "NekoBox / 通用 Base64 订阅";
+                } else {
+                    src = CustomNodesStore.rawFile(this);
+                    if (src == null) throw new IOException("尚未导入自定义配置");
+                    outName = "my-" + CustomNodesStore.rawFileName(this);
+                    mime = "text/plain";
+                    subject = "我的自定义配置";
+                }
+                if (!src.isFile() || src.length() == 0) throw new IOException("订阅文件尚未生成");
+                File out = new File(dir, outName);
                 try (InputStream in = new java.io.FileInputStream(src);
                      FileOutputStream os = new FileOutputStream(out)) {
                     byte[] buf = new byte[16 * 1024];
@@ -1759,23 +1799,253 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
                 }
                 Uri uri = FileProvider.getUriForFile(getApplicationContext(),
                         getPackageName() + ".files", out);
+                final String subjectText = subject + "（" + lastSubscriptionNodes.size() + " 个公开节点 + "
+                        + CustomNodesStore.load(this).size() + " 个自定义节点）";
                 mainHandler.post(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     Intent send = new Intent(Intent.ACTION_SEND);
-                    send.setType(clash ? "text/plain" : "application/json");
+                    send.setType(mime);
                     send.putExtra(Intent.EXTRA_STREAM, uri);
-                    send.putExtra(Intent.EXTRA_SUBJECT,
-                            clash ? "Clash Meta 订阅（" + lastSubscriptionNodes.size() + " 个节点）"
-                                    : "sing-box 订阅（" + lastSubscriptionNodes.size() + " 个节点）");
+                    send.putExtra(Intent.EXTRA_SUBJECT, subjectText);
                     send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     try {
-                        startActivity(Intent.createChooser(send, clash ? "导出 Clash 订阅文件" : "导出 sing-box 订阅文件"));
+                        startActivity(Intent.createChooser(send, "导出 " + subject));
                     } catch (Exception e) {
                         toast("没有可用于导出的应用");
                     }
                 });
             } catch (Exception e) {
                 mainHandler.post(() -> toast("导出订阅失败：" + e.getMessage()));
+            }
+        });
+    }
+
+    // ---------- 自定义内核 / 节点配置导入 ----------
+
+    /** 订阅弹窗里的自定义配置区块：导入、管理、原样配置链接。 */
+    private void addCustomConfigSection(LinearLayout parent, String baseLocal, String baseLan) {
+        List<Proxy> custom = CustomNodesStore.load(this);
+        View divider = new View(this);
+        divider.setBackgroundColor(Color.parseColor("#EEF2F7"));
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        divLp.topMargin = dp(12);
+        divLp.bottomMargin = dp(8);
+        parent.addView(divider, divLp);
+
+        TextView t = new TextView(this);
+        t.setText("自定义内核 / 节点（可选）");
+        t.setTextSize(14);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+        parent.addView(t);
+
+        TextView d = new TextView(this);
+        d.setText("导入你自己的 Clash(mihomo) YAML、sing-box JSON 或分享链接，解析出的节点会排在订阅最前面；"
+                + "原文件同时原样托管到 /custom，方便你直接给自己的客户端使用。当前已有 "
+                + custom.size() + " 个自定义节点。");
+        d.setTextSize(11.5f);
+        d.setTextColor(ContextCompat.getColor(this, R.color.text_muted));
+        d.setLineSpacing(dp(2), 1f);
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        dLp.topMargin = dp(2);
+        parent.addView(d, dLp);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = dp(6);
+        row.setLayoutParams(rowLp);
+        row.addView(makeDialogAction("导入我的配置", v -> importCustomConfig()));
+        TextView manage = makeDialogAction("管理自定义节点", v -> showCustomNodesDialog());
+        row.addView(manage);
+        parent.addView(row);
+
+        if (CustomNodesStore.rawFile(this) != null) {
+            addSubscriptionUrlRow(parent, "原样配置", baseLocal + "/custom");
+        }
+    }
+
+    /** 打开系统文件选择器，导入 yaml / json / txt 配置。 */
+    private void importCustomConfig() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                    "text/plain", "text/yaml", "application/x-yaml", "application/yaml",
+                    "application/json", "application/octet-stream"});
+            startActivityForResult(intent, REQUEST_IMPORT_CONFIG);
+        } catch (Exception e) {
+            toast("无法打开文件选择器：" + e.getMessage());
+        }
+    }
+
+    private String queryDisplayName(Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) {
+                    String n = c.getString(idx);
+                    if (n != null && !n.trim().isEmpty()) return n.trim();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        String last = uri.getLastPathSegment();
+        return last == null ? "custom.yaml" : last;
+    }
+
+    private String readUriText(Uri uri, int maxBytes) throws IOException {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException("无法读取文件");
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[16 * 1024];
+            int n;
+            int total = 0;
+            while ((n = in.read(buf)) != -1) {
+                total += n;
+                if (total > maxBytes) throw new IOException("文件超过 " + (maxBytes / 1024 / 1024) + " MB");
+                out.write(buf, 0, n);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private void onConfigFilePicked(final Uri uri) {
+        final String name = queryDisplayName(uri);
+        toast("正在解析配置…");
+        ioExecutor.execute(() -> {
+            try {
+                String text = readUriText(uri, 4 * 1024 * 1024);
+                if (text.trim().isEmpty()) throw new IOException("文件内容为空");
+                ConfigImporter.Result result = ConfigImporter.parse(text);
+                CustomNodesStore.saveRaw(MainActivity.this, text, name);
+                int total = CustomNodesStore.add(MainActivity.this, result.nodes);
+                mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    StringBuilder msg = new StringBuilder(result.summary());
+                    msg.append("\n自定义节点总数：").append(total).append(" 个");
+                    msg.append("\n原配置已保存，可通过订阅链接 /custom 原样下载。");
+                    if (result.nodes.isEmpty()) {
+                        msg.append("\n\n提示：本应用内置内核只支持 HTTP / HTTPS / SOCKS4 / SOCKS5 节点，"
+                                + "ss / vmess / trojan / hysteria 等协议无法在本机启用，但原文件仍可交给对应客户端使用。");
+                    }
+                    new MaterialAlertDialogBuilder(MainActivity.this)
+                            .setTitle("导入完成")
+                            .setMessage(msg.toString())
+                            .setNegativeButton("关闭", null)
+                            .setNeutralButton("管理节点", (d, w) -> showCustomNodesDialog())
+                            .setPositiveButton("重新生成订阅", (d, w) -> {
+                                republishSubscription();
+                                toast("已把自定义节点并入订阅");
+                            })
+                            .show();
+                });
+            } catch (Throwable e) {
+                mainHandler.post(() -> toast("导入失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage())));
+            }
+        });
+    }
+
+    /** 自定义节点管理：查看、启用、删除、清空。 */
+    private void showCustomNodesDialog() {
+        final List<Proxy> list = CustomNodesStore.load(this);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(8), dp(20), dp(8));
+
+        TextView tip = new TextView(this);
+        tip.setText(list.isEmpty()
+                ? "还没有自定义节点。点下方「导入配置」选择 Clash YAML、sing-box JSON 或分享链接文件。"
+                : "共 " + list.size() + " 个自定义节点，可直接启用代理，也会自动并入订阅。");
+        tip.setTextSize(12);
+        tip.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+        tip.setLineSpacing(dp(2), 1f);
+        root.addView(tip);
+
+        for (final Proxy p : list) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowLp.topMargin = dp(8);
+            row.setLayoutParams(rowLp);
+
+            TextView info = new TextView(this);
+            info.setText(p.protocol.toUpperCase(Locale.ROOT) + "  " + p.ip + ":" + p.port
+                    + "\n" + (p.city == null ? "自定义配置" : p.city));
+            info.setTextSize(11.5f);
+            info.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+            LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            row.addView(info, infoLp);
+
+            row.addView(makeDialogAction("启用", v -> {
+                dismissCustomDialog();
+                onEnableProxy(p);
+            }));
+            row.addView(makeDialogAction("删除", v -> {
+                CustomNodesStore.remove(MainActivity.this, p.key());
+                dismissCustomDialog();
+                showCustomNodesDialog();
+                republishSubscription();
+            }));
+            root.addView(row);
+        }
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        actionsLp.topMargin = dp(12);
+        actions.setLayoutParams(actionsLp);
+        actions.addView(makeDialogAction("导入配置", v -> {
+            dismissCustomDialog();
+            importCustomConfig();
+        }));
+        if (!list.isEmpty()) {
+            actions.addView(makeDialogAction("清空全部", v -> new MaterialAlertDialogBuilder(this)
+                    .setTitle("清空自定义节点")
+                    .setMessage("将删除全部自定义节点和已保存的原配置，确定继续吗？")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("清空", (d, w) -> {
+                        CustomNodesStore.clear(this);
+                        CustomNodesStore.clearRaw(this);
+                        dismissCustomDialog();
+                        showCustomNodesDialog();
+                        republishSubscription();
+                    })
+                    .show()));
+        }
+        root.addView(actions);
+
+        scroll.addView(root);
+        customDialog = new MaterialAlertDialogBuilder(this)
+                .setTitle("自定义节点")
+                .setView(scroll)
+                .setPositiveButton("关闭", null)
+                .show();
+    }
+
+    private void dismissCustomDialog() {
+        if (customDialog != null && customDialog.isShowing()) {
+            customDialog.dismiss();
+        }
+        customDialog = null;
+    }
+
+    /** 重新把当前列表 + 自定义节点写入订阅文件（订阅服务运行中时立即生效）。 */
+    private void republishSubscription() {
+        final List<Proxy> snapshot = new ArrayList<>(lastSubscriptionNodes);
+        ioExecutor.execute(() -> {
+            try {
+                SubscriptionService.publish(getApplicationContext(), snapshot);
+            } catch (Throwable ignored) {
             }
         });
     }
@@ -1950,7 +2220,7 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(30000);
                 conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.5 (Android)");
+                conn.setRequestProperty("User-Agent", "FreeProxyListZh/1.6 (Android)");
                 conn.setRequestProperty("Accept", "application/vnd.android.package-archive,*/*");
                 conn.setRequestProperty("Cache-Control", "no-cache");
                 int code = conn.getResponseCode();
@@ -2201,8 +2471,12 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
                 + "淘汰失效节点：批量测速（含优质节点快速检测）判定不可用的节点会自动从列表移除并持久化，"
                 + "每 5 分钟重新同步同一批原仓库数据时不会复活；子标题与顶部协议统计只计算有效节点，"
                 + "原仓库数据时间戳更新后自动清空旧记录重新验证。重启后只信任最近 30 分钟内的可用测速结果。\n"
-                + "一键订阅：点击「订阅」把当前筛选结果发布为本地订阅链接，支持 Clash Meta / Mihomo（YAML）、"
-                + "sing-box（JSON）与 NekoBox / 通用 Base64 链接，也可导出文件分享；链接仅在订阅服务运行期间有效，导入后可停止。\n"
+                + "一键订阅：点击「订阅」把当前筛选结果发布为本地订阅链接，支持 Clash Meta / Mihomo（完整 YAML：DNS、"
+                + "节点选择 / 自动测速 / 故障转移与国内直连规则）、sing-box（完整 JSON：混合入站 + TUN 入站 + 自动测速）"
+                + "与 NekoBox / 通用 Base64 链接，也可导出文件分享；链接仅在订阅服务运行期间有效，导入后可停止。\n"
+                + "导入我的配置：订阅弹窗里点「导入我的配置」，可选择自己的 Clash(mihomo) YAML、sing-box JSON 或分享链接文件，"
+                + "解析出的 HTTP / HTTPS / SOCKS4 / SOCKS5 节点会排在订阅最前面，可在「管理自定义节点」里直接启用或删除；"
+                + "原始配置文件同时原样托管到 /custom 链接，方便交给对应内核的客户端直接使用。\n"
                 + "全局代理：点击节点右侧「启用代理」，按引导授予通知权限、忽略电池优化（后台运行）与系统 VPN 授权后，"
                 + "由内置 mihomo 1.19.35（Clash Meta 内核）接管全局流量，通知栏常驻「已锁定」；"
                 + "活动节点按钮会变成红色「取消代理」，直接点击即可立即断开，顶部状态条与通知栏也可直接取消，无需二次确认。\n"
@@ -2552,7 +2826,9 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
                 .putExtra(ProxyVpnService.EXTRA_PROTOCOL, p.protocol)
                 .putExtra(ProxyVpnService.EXTRA_IP, p.ip)
                 .putExtra(ProxyVpnService.EXTRA_PORT, p.port)
-                .putExtra(ProxyVpnService.EXTRA_LABEL, label);
+                .putExtra(ProxyVpnService.EXTRA_LABEL, label)
+                .putExtra(ProxyVpnService.EXTRA_USER, p.username)
+                .putExtra(ProxyVpnService.EXTRA_PASS, p.password);
         try {
             ContextCompat.startForegroundService(this, i);
             boolean noNotification = Build.VERSION.SDK_INT >= 33
@@ -2640,6 +2916,11 @@ public class MainActivity extends AppCompatActivity implements ProxyAdapter.List
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_IMPORT_CONFIG) {
+            Uri uri = (data == null || resultCode != RESULT_OK) ? null : data.getData();
+            if (uri != null) onConfigFilePicked(uri);
+            return;
+        }
         if (requestCode == REQUEST_BATTERY_OPTIMIZATION) {
             if (resultCode != RESULT_OK && !isIgnoringBatteryOptimizations()) {
                 toast("未关闭电池优化，代理仍可使用，但后台长时间运行可能被系统限制");

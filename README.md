@@ -28,9 +28,9 @@
 > 1. 将 README、贡献指南、许可证参考译文与代理数据的中文可读字段本地化（匿名度、Unknown、常用城市名；无通用中文译名的偏远小镇保留原文）；
 > 2. 新增原生安卓客户端源码（`android/`），中文界面、内置离线数据；
 > 3. 集成 mihomo（Clash Meta）1.19.35 内核与 Android `VpnService`，可在节点卡片右侧一键启用真实全局代理；
-> 4. 新增真实测速后自动淘汰失效节点、按数量快速筛选优质节点（Top 25 / 50 / 100 / 自定义）与一键生成本地订阅链接（Clash Meta / sing-box / NekoBox 通用）；
+> 4. 新增真实测速后自动淘汰失效节点、按数量快速筛选优质节点（Top 25 / 50 / 100 / 自定义）与一键生成本地订阅链接（Clash Meta / sing-box / NekoBox 完整配置），并支持导入自己的内核配置；
 > 5. 新增应用代理黑名单（勾选应用不经过 VPN、直接使用原网络）与「自动选最近」节点功能；
-> 6. 提供可直接安装的 APK（`dist/free-proxy-list-zh-v1.5.1.apk`，并同步发布在 Releases）。
+> 6. 提供可直接安装的 APK（`dist/free-proxy-list-zh-v1.6.0.apk`，并同步发布在 Releases）。
 
 ## 📱 安卓客户端（新增）
 
@@ -48,10 +48,11 @@
 - ⚡ **自动选最近 / 最低延迟节点**：点击「自动选最近」，优先按当前 SIM/系统地区扫描本地区及周边节点，并混入少量其他地区节点；用真实 HTTPS 端到端测速找到可用节点后自动选出延迟最低的一个并直接发起启用代理；已有近期测速结果且最低延迟 ≤1200 ms 时直接启用，无需等待重新测速；扫描进度与当前最佳延迟实时显示在结果栏，过程中可再次点击取消
 - 🛡️ **应用代理黑名单（分流放行）**：点击「应用黑名单」搜索并勾选不经过 VPN 的应用，这些应用直接使用手机原本网络；支持已安装应用列表搜索/勾选/清空/保存，使用 `VpnService.Builder.addDisallowedApplication` 生效；保存后若全局代理正在运行会自动用当前节点重启 VPN 使黑名单立即生效；本应用自身始终放行防止回环
 - 🔗 **一键生成订阅链接（导入其他客户端）**：点击「订阅」把当前筛选结果发布为手机本地订阅服务，随机 token 校验，提供三种格式：
-  - **Clash Meta / Mihomo**：标准 Clash YAML 订阅（HTTP / HTTPS / SOCKS5；自动跳过 Clash 不支持的 SOCKS4 并提示数量）
-  - **sing-box**：完整 JSON 配置（HTTP / HTTPS / SOCKS4 / SOCKS5 全协议支持，含 selector + URLTest 自动选优）
-  - **NekoBox / 通用 Base64 订阅**：分享链接列表整体 Base64，适配 NekoBox、v2rayN 等
+  - **Clash Meta / Mihomo**：完整 Clash YAML（mixed-port、DNS、`PROXY` 节点选择 / `AUTO` 自动测速 / `FALLBACK` 故障转移三个策略组、内网与国内直连规则；HTTP / HTTPS / SOCKS5，自动跳过 Clash 不支持的 SOCKS4 并提示数量）
+  - **sing-box**：完整 JSON 配置（混合入站 127.0.0.1:2080 + TUN 入站、`proxy` 选择器 + `auto` URLTest、私有地址直连；HTTP / HTTPS / SOCKS4 / SOCKS5 全协议支持）
+  - **NekoBox / 通用 Base64 订阅**：分享链接列表整体 Base64，适配 NekoBox、v2rayN 等；另提供 `/nekobox` 别名
   - 弹窗同时给出「本机 127.0.0.1」和「局域网 IPv4」两种地址一键复制，并支持导出 Clash YAML / sing-box JSON 文件用系统分享发送给其他客户端；订阅由前台服务保活，导入完成后可在弹窗或通知栏随时停止，停止订阅不影响 VPN 代理
+- 📥 **导入我的配置（自定义内核）**：订阅弹窗里的「导入我的配置」可选择自己的 Clash(mihomo) YAML、sing-box JSON 或分享链接文件，自动解析其中的 HTTP / HTTPS / SOCKS4 / SOCKS5 节点（含账号密码认证）并排在订阅最前面；「管理自定义节点」可直接启用代理（含代理认证）或删除；原始配置文件同时原样托管到 `/custom` 链接，可交给对应内核的客户端直接下载使用
 - 🌐 **Clash 内核全局代理（VpnService）**：
   - 集成 mihomo 1.19.35（Clash Meta）原生内核（arm64-v8a + armeabi-v7a）与 Android `VpnService`，使用官方 `cmfa` 构建标签（不再读取普通应用无权限访问的 `/data/system/packages.xml`），修复 Android 10 等系统上 TUN 启动报 `build android rules: read packages list: permission denied` 的问题，建立系统级 TUN 全局代理
   - 节点卡片右侧新增「**启用代理**」按钮：首次启用会按系统引导依次申请 **通知权限（Android 13+）→ 忽略电池优化（后台保活）→ 系统 VPN 授权**，全部处理完成后启动内置 mihomo 内核并启用该节点代理
@@ -65,8 +66,8 @@
 **下载方式：**
 
 - 最新版：[Releases 页面](https://github.com/ETQWFD/free-proxy-list-zh/releases/latest)
-- 仓库内文件：[`dist/free-proxy-list-zh-v1.5.1.apk`](dist/free-proxy-list-zh-v1.5.1.apk)
-- 直链下载：<https://github.com/ETQWFD/free-proxy-list-zh/raw/main/dist/free-proxy-list-zh-v1.5.1.apk>
+- 仓库内文件：[`dist/free-proxy-list-zh-v1.6.0.apk`](dist/free-proxy-list-zh-v1.6.0.apk)
+- 直链下载：<https://github.com/ETQWFD/free-proxy-list-zh/raw/main/dist/free-proxy-list-zh-v1.6.0.apk>
 
 **从源码构建：**
 

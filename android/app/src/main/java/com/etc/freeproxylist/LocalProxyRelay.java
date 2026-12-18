@@ -37,6 +37,8 @@ public final class LocalProxyRelay {
     private final String protocol;
     private final String upstreamHost;
     private final int upstreamPort;
+    private final String upstreamUser;
+    private final String upstreamPass;
     private final int connectTimeoutMs;
     private final int handshakeTimeoutMs;
 
@@ -49,14 +51,28 @@ public final class LocalProxyRelay {
     private volatile ExecutorService workers;
 
     public LocalProxyRelay(String protocol, String upstreamHost, int upstreamPort) {
-        this(protocol, upstreamHost, upstreamPort, DEFAULT_CONNECT_TIMEOUT_MS, DEFAULT_HANDSHAKE_TIMEOUT_MS);
+        this(protocol, upstreamHost, upstreamPort, null, null);
+    }
+
+    /** 带代理账号密码的构造（自定义导入的私有代理）。 */
+    public LocalProxyRelay(String protocol, String upstreamHost, int upstreamPort,
+                           String username, String password) {
+        this(protocol, upstreamHost, upstreamPort, username, password,
+                DEFAULT_CONNECT_TIMEOUT_MS, DEFAULT_HANDSHAKE_TIMEOUT_MS);
     }
 
     LocalProxyRelay(String protocol, String upstreamHost, int upstreamPort,
                     int connectTimeoutMs, int handshakeTimeoutMs) {
+        this(protocol, upstreamHost, upstreamPort, null, null, connectTimeoutMs, handshakeTimeoutMs);
+    }
+
+    LocalProxyRelay(String protocol, String upstreamHost, int upstreamPort,
+                    String username, String password, int connectTimeoutMs, int handshakeTimeoutMs) {
         this.protocol = protocol == null ? "" : protocol.toLowerCase(Locale.ROOT);
         this.upstreamHost = upstreamHost;
         this.upstreamPort = upstreamPort;
+        this.upstreamUser = username == null || username.isEmpty() ? null : username;
+        this.upstreamPass = password == null ? "" : password;
         this.connectTimeoutMs = connectTimeoutMs;
         this.handshakeTimeoutMs = handshakeTimeoutMs;
     }
@@ -290,13 +306,22 @@ public final class LocalProxyRelay {
         }
     }
 
-    private static void httpConnect(Socket channel, String targetHost, int targetPort) throws IOException {
+    private void httpConnect(Socket channel, String targetHost, int targetPort) throws IOException {
         String authority = formatAuthority(targetHost, targetPort);
-        String req = "CONNECT " + authority + " HTTP/1.1\r\n"
-                + "Host: " + authority + "\r\n"
-                + "User-Agent: FreeProxyListZh/1.2 (Android; ClashRelay)\r\n"
-                + "Proxy-Connection: Keep-Alive\r\n"
-                + "Connection: Keep-Alive\r\n\r\n";
+        StringBuilder head = new StringBuilder();
+        head.append("CONNECT ").append(authority).append(" HTTP/1.1\r\n")
+                .append("Host: ").append(authority).append("\r\n")
+                .append("User-Agent: FreeProxyListZh/1.6 (Android; ClashRelay)\r\n")
+                .append("Proxy-Connection: Keep-Alive\r\n")
+                .append("Connection: Keep-Alive\r\n");
+        if (upstreamUser != null) {
+            String token = upstreamUser + ":" + upstreamPass;
+            head.append("Proxy-Authorization: Basic ")
+                    .append(Base64Lite.encode(token.getBytes(StandardCharsets.UTF_8)))
+                    .append("\r\n");
+        }
+        head.append("\r\n");
+        String req = head.toString();
         OutputStream out = channel.getOutputStream();
         out.write(req.getBytes(StandardCharsets.ISO_8859_1));
         out.flush();
@@ -323,14 +348,39 @@ public final class LocalProxyRelay {
         }
     }
 
-    private static void socks5Connect(Socket channel, String targetHost, int targetPort) throws IOException {
+    private void socks5Connect(Socket channel, String targetHost, int targetPort) throws IOException {
         InputStream in = channel.getInputStream();
         OutputStream out = channel.getOutputStream();
-        out.write(new byte[]{0x05, 0x01, 0x00});
+        boolean auth = upstreamUser != null;
+        if (auth) {
+            out.write(new byte[]{0x05, 0x02, 0x00, 0x02});
+        } else {
+            out.write(new byte[]{0x05, 0x01, 0x00});
+        }
         out.flush();
         byte[] greet = new byte[2];
         readFully(in, greet, 0, 2);
-        if ((greet[0] & 0xFF) != 0x05 || (greet[1] & 0xFF) != 0x00) {
+        if ((greet[0] & 0xFF) != 0x05) {
+            throw new IOException("上游 SOCKS5 握手失败");
+        }
+        int method = greet[1] & 0xFF;
+        if (method == 0x02) {
+            if (!auth) throw new IOException("上游 SOCKS5 要求账号密码认证");
+            byte[] user = upstreamUser.getBytes(StandardCharsets.UTF_8);
+            byte[] pass = upstreamPass.getBytes(StandardCharsets.UTF_8);
+            if (user.length > 255 || pass.length > 255) throw new IOException("账号密码过长");
+            ByteArrayOutputStream authReq = new ByteArrayOutputStream();
+            authReq.write(0x01);
+            authReq.write(user.length);
+            authReq.write(user, 0, user.length);
+            authReq.write(pass.length);
+            authReq.write(pass, 0, pass.length);
+            out.write(authReq.toByteArray());
+            out.flush();
+            byte[] authResp = new byte[2];
+            readFully(in, authResp, 0, 2);
+            if ((authResp[1] & 0xFF) != 0x00) throw new IOException("上游 SOCKS5 账号密码错误");
+        } else if (method != 0x00) {
             throw new IOException("上游 SOCKS5 握手失败");
         }
         ByteArrayOutputStream req = new ByteArrayOutputStream();
@@ -374,9 +424,11 @@ public final class LocalProxyRelay {
         }
     }
 
-    private static void socks4Connect(Socket channel, String targetHost, int targetPort) throws IOException {
+    private void socks4Connect(Socket channel, String targetHost, int targetPort) throws IOException {
         InputStream in = channel.getInputStream();
         OutputStream out = channel.getOutputStream();
+        byte[] userId = upstreamUser == null ? new byte[0]
+                : upstreamUser.getBytes(StandardCharsets.UTF_8);
         ByteArrayOutputStream req = new ByteArrayOutputStream();
         req.write(0x04);
         req.write(0x01);
@@ -385,6 +437,7 @@ public final class LocalProxyRelay {
         InetAddress literal = parseIpLiteral(targetHost);
         if (literal instanceof Inet4Address) {
             req.write(literal.getAddress(), 0, 4);
+            req.write(userId, 0, userId.length);
             req.write(0x00);
         } else {
             // SOCKS4a：由代理服务器解析域名
@@ -392,6 +445,7 @@ public final class LocalProxyRelay {
             req.write(0x00);
             req.write(0x00);
             req.write(0x01);
+            req.write(userId, 0, userId.length);
             req.write(0x00);
             byte[] domain = targetHost.getBytes(StandardCharsets.UTF_8);
             req.write(domain, 0, domain.length);

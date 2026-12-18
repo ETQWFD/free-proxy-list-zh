@@ -59,10 +59,17 @@ public final class ProxyChecker {
     }
 
     public static Result check(Proxy p, int timeoutMs) {
-        return check(p.protocol, p.ip, p.port, timeoutMs);
+        return check(p.protocol, p.ip, p.port,
+                p.username == null ? null : p.username,
+                p.password == null ? null : p.password, timeoutMs);
     }
 
     public static Result check(String protocol, String ip, int port, int timeoutMs) {
+        return check(protocol, ip, port, null, null, timeoutMs);
+    }
+
+    public static Result check(String protocol, String ip, int port,
+                               String username, String password, int timeoutMs) {
         String proto = protocol == null ? "" : protocol.toLowerCase(Locale.ROOT);
         if (!("http".equals(proto) || "https".equals(proto)
                 || "socks4".equals(proto) || "socks5".equals(proto))) {
@@ -74,7 +81,8 @@ public final class ProxyChecker {
         CheckFailure last = null;
         for (int i = 0; i < targets.length; i++) {
             try {
-                checkOnce(proto, ip, port, targets[i], Math.max(1, timeoutMs), startNs, budgetNs);
+                checkOnce(proto, ip, port, username, password, targets[i],
+                        Math.max(1, timeoutMs), startNs, budgetNs);
                 long ms = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
                 return Result.success(ms);
             } catch (CheckFailure f) {
@@ -91,8 +99,8 @@ public final class ProxyChecker {
         return Result.failure(last == null ? "连接失败" : last.getMessage());
     }
 
-    private static void checkOnce(String proto, String ip, int port, String targetHost,
-                                  int timeoutMs, long startNs, long budgetNs) throws Exception {
+    private static void checkOnce(String proto, String ip, int port, String username, String password,
+                                  String targetHost, int timeoutMs, long startNs, long budgetNs) throws Exception {
         int connectTimeout = remainingMs(startNs, budgetNs, timeoutMs);
         Socket raw = new Socket();
         Socket proxyChannel = null;
@@ -110,12 +118,14 @@ public final class ProxyChecker {
                 }
                 proxyChannel.setSoTimeout(remainingMs(startNs, budgetNs, timeoutMs));
             }
+            String user = username == null || username.isEmpty() ? null : username;
+            String pass = password == null ? "" : password;
             if ("http".equals(proto) || "https".equals(proto)) {
-                httpConnect(proxyChannel, targetHost, TARGET_PORT);
+                httpConnect(proxyChannel, targetHost, TARGET_PORT, user, pass);
             } else if ("socks5".equals(proto)) {
-                socks5Handshake(proxyChannel, targetHost, TARGET_PORT);
+                socks5Handshake(proxyChannel, targetHost, TARGET_PORT, user, pass);
             } else {
-                socks4Handshake(proxyChannel, targetHost, TARGET_PORT);
+                socks4Handshake(proxyChannel, targetHost, TARGET_PORT, user);
             }
             proxyChannel.setSoTimeout(remainingMs(startNs, budgetNs, timeoutMs));
             try {
@@ -151,10 +161,20 @@ public final class ProxyChecker {
     }
 
     /** 要求 HTTP(S) 代理建立到目标 443 的 CONNECT 隧道；不支持的代理无法代理 HTTPS 流量。 */
-    private static void httpConnect(Socket channel, String targetHost, int targetPort) throws Exception {
-        String request = "CONNECT " + targetHost + ":" + targetPort + " HTTP/1.1\r\n"
-                + "Host: " + targetHost + ":" + targetPort + "\r\n"
-                + "Proxy-Connection: Keep-Alive\r\n\r\n";
+    private static void httpConnect(Socket channel, String targetHost, int targetPort,
+                                    String username, String password) throws Exception {
+        StringBuilder head = new StringBuilder();
+        head.append("CONNECT ").append(targetHost).append(':').append(targetPort).append(" HTTP/1.1\r\n")
+                .append("Host: ").append(targetHost).append(':').append(targetPort).append("\r\n")
+                .append("Proxy-Connection: Keep-Alive\r\n");
+        if (username != null) {
+            head.append("Proxy-Authorization: Basic ")
+                    .append(Base64Lite.encode(
+                            (username + ":" + password).getBytes(StandardCharsets.UTF_8)))
+                    .append("\r\n");
+        }
+        head.append("\r\n");
+        String request = head.toString();
         OutputStream out = channel.getOutputStream();
         out.write(request.getBytes(StandardCharsets.ISO_8859_1));
         out.flush();
@@ -184,7 +204,7 @@ public final class ProxyChecker {
     private static void httpsOriginCheck(Socket tls, String targetHost) throws Exception {
         String request = "GET " + TARGET_PATH + " HTTP/1.1\r\n"
                 + "Host: " + targetHost + "\r\n"
-                + "User-Agent: FreeProxyListZh/1.5 (Android; real-https-check)\r\n"
+                + "User-Agent: FreeProxyListZh/1.6 (Android; real-https-check)\r\n"
                 + "Accept: */*\r\n"
                 + "Connection: close\r\n\r\n";
         OutputStream out = tls.getOutputStream();
@@ -228,15 +248,35 @@ public final class ProxyChecker {
         }
     }
 
-    private static void socks5Handshake(Socket channel, String targetHost, int targetPort) throws Exception {
+    private static void socks5Handshake(Socket channel, String targetHost, int targetPort,
+                                        String username, String password) throws Exception {
         InputStream in = channel.getInputStream();
         OutputStream out = channel.getOutputStream();
-        out.write(new byte[]{0x05, 0x01, 0x00});
+        boolean hasAuth = username != null;
+        out.write(hasAuth ? new byte[]{0x05, 0x02, 0x00, 0x02} : new byte[]{0x05, 0x01, 0x00});
         out.flush();
         byte[] greet = new byte[2];
         readFully(in, greet, 0, 2);
         if ((greet[0] & 0xFF) != 0x05) throw new CheckFailure("不是 SOCKS5 代理", false);
-        if ((greet[1] & 0xFF) != 0x00) throw new CheckFailure("SOCKS5 代理要求认证", false);
+        int method = greet[1] & 0xFF;
+        if (method == 0x02) {
+            if (!hasAuth) throw new CheckFailure("SOCKS5 代理要求账号密码", false);
+            byte[] u = username.getBytes(StandardCharsets.UTF_8);
+            byte[] p = password.getBytes(StandardCharsets.UTF_8);
+            ByteArrayOutputStream auth = new ByteArrayOutputStream();
+            auth.write(0x01);
+            auth.write(u.length);
+            auth.write(u, 0, u.length);
+            auth.write(p.length);
+            auth.write(p, 0, p.length);
+            out.write(auth.toByteArray());
+            out.flush();
+            byte[] resp = new byte[2];
+            readFully(in, resp, 0, 2);
+            if ((resp[1] & 0xFF) != 0x00) throw new CheckFailure("SOCKS5 账号密码错误", false);
+        } else if (method != 0x00) {
+            throw new CheckFailure("SOCKS5 代理要求认证", false);
+        }
 
         byte[] hostBytes = targetHost.getBytes(StandardCharsets.UTF_8);
         if (hostBytes.length > 255) throw new CheckFailure("目标域名过长", false);
@@ -294,9 +334,11 @@ public final class ProxyChecker {
         }
     }
 
-    private static void socks4Handshake(Socket channel, String targetHost, int targetPort) throws Exception {
+    private static void socks4Handshake(Socket channel, String targetHost, int targetPort,
+                                         String username) throws Exception {
         InputStream in = channel.getInputStream();
         OutputStream out = channel.getOutputStream();
+        byte[] userId = username == null ? new byte[0] : username.getBytes(StandardCharsets.UTF_8);
         byte[] req;
         InetAddress resolved;
         try {
@@ -306,12 +348,15 @@ public final class ProxyChecker {
         }
         if (resolved instanceof Inet4Address) {
             byte[] ip = resolved.getAddress();
-            req = new byte[]{
-                    0x04, 0x01,
-                    (byte) ((targetPort >>> 8) & 0xFF), (byte) (targetPort & 0xFF),
-                    ip[0], ip[1], ip[2], ip[3],
-                    0x00
-            };
+            ByteArrayOutputStream v4 = new ByteArrayOutputStream();
+            v4.write(0x04);
+            v4.write(0x01);
+            v4.write((targetPort >>> 8) & 0xFF);
+            v4.write(targetPort & 0xFF);
+            v4.write(ip, 0, 4);
+            v4.write(userId, 0, userId.length);
+            v4.write(0x00);
+            req = v4.toByteArray();
         } else {
             // SOCKS4a：把域名交给代理解析，避免本机 DNS 受污染导致误判
             byte[] hostBytes = targetHost.getBytes(StandardCharsets.UTF_8);
@@ -324,6 +369,7 @@ public final class ProxyChecker {
             buf.write(0x00);
             buf.write(0x00);
             buf.write(0x01);
+            buf.write(userId, 0, userId.length);
             buf.write(0x00);
             buf.write(hostBytes, 0, hostBytes.length);
             buf.write(0x00);

@@ -11,7 +11,8 @@
 - **自动选最近**：优先本地区及周边节点（混入少量其他地区节点），真实测速找到可用节点后自动选择延迟最低者并直接发起启用代理；已有近期结果且最低延迟 ≤1200 ms 时直接启用
 - **应用代理黑名单**：搜索并勾选不经过 VPN 的应用，直接使用手机原本网络；通过 `VpnService.Builder.addDisallowedApplication` 生效；保存后若代理运行中会自动重启 VPN 立即生效；本应用自身始终放行防止回环
 - **内置 mihomo 1.19.35（Clash Meta）内核**：官方 `cmfa` 构建标签，支持 arm64-v8a 与 armeabi-v7a；通过 Android `VpnService` 建立全局 TUN 代理，通知栏常驻「已锁定」，活动节点直接点击「取消代理」
-- **一键订阅**：把当前筛选结果发布为本地订阅链接，支持 Clash Meta / Mihomo YAML、sing-box JSON、NekoBox / 通用 Base64，并支持导出文件分享
+- **一键订阅**：把当前筛选结果发布为本地订阅链接，支持 Clash Meta / Mihomo 完整 YAML（DNS + 节点选择 / 自动测速 / 故障转移 + 国内直连规则）、sing-box 完整 JSON（混合入站 + TUN 入站 + 选择器 + URLTest）、NekoBox / 通用 Base64，并支持导出文件分享
+- **导入我的配置**：可选择自己的 Clash(mihomo) YAML、sing-box JSON 或分享链接文件，解析出 HTTP / HTTPS / SOCKS4 / SOCKS5 节点（含账号密码认证）并入订阅；可管理、启用、删除自定义节点，原文件同时托管到 `/custom` 链接
 - **权限引导**：通知权限（Android 13+）→ 忽略电池优化 → 系统 VPN 授权
 - **软件自更新**：读取本仓库 `version.json`（备用 GitHub Releases API），下载 APK 并校验 SHA-256 后调起安装
 - 关键词搜索、收藏、复制/导出列表，全中文界面
@@ -22,7 +23,7 @@
 |------|------|
 | 应用名称 | 免费代理列表 |
 | 应用 ID | `com.etc.freeproxylist` |
-| 版本 | 1.5.1（versionCode 10501） |
+| 版本 | 1.6.0（versionCode 10600） |
 | 最低系统 | Android 6.0（API 23），已适配 Android 10 与 Android 15 |
 | 目标 SDK | 35 |
 | 语言 | Java + Go（mihomo 原生内核 + JNI 桥接） |
@@ -52,6 +53,8 @@ android/
 │       │   ├── ClashConfig.java        # mihomo 配置生成
 │       │   ├── LocalProxyRelay.java    # 本地 SOCKS5 中继
 │       │   ├── SubscriptionBuilder.java / LocalSubscriptionServer.java / SubscriptionService.java
+│       │   ├── ConfigImporter.java     # 自定义 Clash YAML / sing-box JSON / 分享链接解析
+│       │   ├── CustomNodesStore.java   # 自定义节点与原样配置持久化
 │       │   ├── AppUpdater.java / Proxy.java / CountryNames.java / TlsHelper.java
 │       │   └── core/                   # ClashCore JNI 封装
 │       └── res/               # 布局、主题、图标
@@ -75,12 +78,12 @@ export ANDROID_HOME=/path/to/android-sdk
 # 产物：app/build/outputs/apk/release/app-release.apk
 ```
 
-也可直接使用已发布的 APK：仓库 `dist/free-proxy-list-zh-v1.5.1.apk` 或 Releases 页面。
+也可直接使用已发布的 APK：仓库 `dist/free-proxy-list-zh-v1.6.0.apk` 或 Releases 页面。
 
 ## 发布新版本（应用内自动更新）
 
 1. 修改 `app/build.gradle` 的 `versionCode`（规则：`major*10000 + minor*100 + patch`）与 `versionName`；
-2. 构建签名 APK，上传到本仓库 GitHub Release（标签如 `v1.5.1`）；
+2. 构建签名 APK，上传到本仓库 GitHub Release（标签如 `v1.6.0`）；
 3. 更新仓库根目录 `version.json` 的 `versionCode`、`versionName`、`apkUrl`、`size`、`sha256` 与更新说明。
 
 客户端会优先读取 `version.json`，发现 `versionCode` 大于当前版本时自动下载并校验安装。
@@ -93,7 +96,7 @@ export ANDROID_HOME=/path/to/android-sdk
 ./gradlew testDebugUnitTest
 ```
 
-当前共 55 项测试，覆盖数据加载与筛选、真实延迟与健康记录、优质节点快速扫描、失效节点清理与恢复、自动选最近（缓存最快直启 / 真实测速选最低延迟）、应用黑名单选择与持久化、订阅生成与本地服务、Clash 配置、VPN 服务启动/取消/任务移除清理与自更新校验。
+当前共 70 项测试，覆盖数据加载与筛选、真实延迟与健康记录、优质节点快速扫描、失效节点清理与恢复、自动选最近（缓存最快直启 / 真实测速选最低延迟）、应用黑名单选择与持久化、订阅生成与本地服务、自定义配置解析（Clash YAML / sing-box JSON / 分享链接 / Base64）、自定义节点持久化与订阅合并、代理账号密码中继认证、Clash 配置、VPN 服务启动/取消/任务移除清理与自更新校验。
 
 ## 签名说明
 
